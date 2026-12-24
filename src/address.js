@@ -1,5 +1,4 @@
-// Biến nội dung gõ trên thanh địa chỉ thành URL: mở trang web hoặc tìm kiếm.
-const SEARCH_URL = 'https://www.google.com/search?q='
+const PAGES = ['history', 'bookmarks', 'downloads', 'settings']
 
 function isWebUrl(value) {
   try {
@@ -9,7 +8,14 @@ function isWebUrl(value) {
   }
 }
 
-function toUrl(input) {
+// "dewdew://history" -> "history"; không phải trang nội bộ thì null.
+function internalPage(input) {
+  const page = /^dewdew:\/\/([a-z]+)\/?$/i.exec(input.trim())?.[1].toLowerCase()
+  return PAGES.includes(page) ? page : null
+}
+
+// Biến nội dung gõ trên thanh địa chỉ thành URL: mở trang web hoặc tìm kiếm.
+function toUrl(input, searchUrl) {
   const text = input.trim()
   if (!text) return null
   if (/^https?:\/\//i.test(text) && isWebUrl(text)) return new URL(text).href
@@ -21,7 +27,7 @@ function toUrl(input) {
     const url = `${isLocal ? 'http' : 'https'}://${text}`
     if ((isLocal || isDomain) && isWebUrl(url)) return new URL(url).href
   }
-  return SEARCH_URL + encodeURIComponent(text)
+  return searchUrl + encodeURIComponent(text)
 }
 
-module.exports = { isWebUrl, toUrl }
+module.exports = { internalPage, isWebUrl, toUrl }

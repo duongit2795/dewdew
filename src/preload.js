@@ -1,14 +1,11 @@
 const { contextBridge, ipcRenderer } = require('electron')
 
+const EVENTS = ['state', 'data', 'focus-address', 'open-find', 'find-result']
+
 contextBridge.exposeInMainWorld('browser', {
-  newTab: () => ipcRenderer.send('new-tab'),
-  closeTab: (id) => ipcRenderer.send('close-tab', id),
-  activateTab: (id) => ipcRenderer.send('activate-tab', id),
-  navigate: (input) => ipcRenderer.send('navigate', input),
-  back: () => ipcRenderer.send('back'),
-  forward: () => ipcRenderer.send('forward'),
-  reload: () => ipcRenderer.send('reload'),
-  stop: () => ipcRenderer.send('stop'),
-  onState: (callback) => ipcRenderer.on('state', (_event, state) => callback(state)),
-  onFocusAddress: (callback) => ipcRenderer.on('focus-address', () => callback())
+  send: (name, ...args) => ipcRenderer.send('command', name, ...args),
+  query: (name, ...args) => ipcRenderer.invoke('query', name, ...args),
+  on: (event, callback) => {
+    if (EVENTS.includes(event)) ipcRenderer.on(event, (_event, value) => callback(value))
+  }
 })

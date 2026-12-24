@@ -7,9 +7,69 @@
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
-    "test": "node --test"
+    "test": "node --test test/unit.test.js",
+    "test:e2e": "node --test test/e2e.test.js",
+    "dist": "electron-builder --publish never"
   },
   "devDependencies": {
-    "electron": "^45.8.2"
-  }
+    "electron": "^45.8.2",
+    "electron-builder": "^26.18.0",
+    "playwright-core": "^1.66.1"
+  },
+  "author": "Dewdew",
+  "build": {
+    "appId": "vn.dewdew.browser",
+    "productName": "Dewdew",
+    "files": [
+      "src/**/*"
+    ],
+    "directories": {
+      "output": "dist"
+    },
+    "artifactName": "Dewdew-${version}-${os}-${arch}.${ext}",
+    "electronLanguages": [
+      "vi",
+      "en-US"
+    ],
+    "protocols": [
+      {
+        "name": "Trang web",
+        "schemes": [
+          "http",
+          "https"
+        ]
+      }
+    ],
+    "linux": {
+      "target": [
+        "AppImage"
+      ],
+      "category": "Network;WebBrowser",
+      "executableName": "dewdew",
+      "syncDesktopName": true
+    },
+    "win": {
+      "target": [
+        "nsis"
+      ]
+    },
+    "nsis": {
+      "oneClick": false,
+      "allowToChangeInstallationDirectory": true
+    },
+    "mac": {
+      "target": [
+        "dmg"
+      ],
+      "category": "public.app-category.productivity",
+      "extendInfo": {
+        "NSCameraUsageDescription": "Các trang web bạn cho phép có thể dùng camera.",
+        "NSMicrophoneUsageDescription": "Các trang web bạn cho phép có thể dùng micro.",
+        "NSLocationUsageDescription": "Các trang web bạn cho phép có thể biết vị trí của bạn."
+      },
+      "identity": "-",
+      "hardenedRuntime": false
+    }
+  },
+  "desktopName": "dewdew.desktop"
 }

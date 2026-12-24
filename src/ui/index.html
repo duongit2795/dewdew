@@ -2,32 +2,81 @@
 <html lang="vi">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src https: http: data:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https: http: data:">
   <title>Dewdew</title>
   <link rel="stylesheet" href="style.css">
 </head>
 <body>
-  <header>
+  <svg hidden>
+    <symbol id="i-back" viewBox="0 0 20 20"><path d="M16 10H4m5-5-5 5 5 5"/></symbol>
+    <symbol id="i-forward" viewBox="0 0 20 20"><path d="M4 10h12m-5-5 5 5-5 5"/></symbol>
+    <symbol id="i-reload" viewBox="0 0 20 20"><path d="M16 10a6 6 0 1 1-1.8-4.3M16 3v4h-4"/></symbol>
+    <symbol id="i-close" viewBox="0 0 20 20"><path d="m5 5 10 10M15 5 5 15"/></symbol>
+    <symbol id="i-plus" viewBox="0 0 20 20"><path d="M10 4v12M4 10h12"/></symbol>
+    <symbol id="i-star" viewBox="0 0 20 20"><path d="m10 3 2.1 4.5 4.9.6-3.6 3.4.9 4.9-4.3-2.4-4.3 2.4.9-4.9L3 8.1l4.9-.6z"/></symbol>
+    <symbol id="i-clock" viewBox="0 0 20 20"><path d="M10 3a7 7 0 1 0 0 14 7 7 0 0 0 0-14zm0 3v4l3 2"/></symbol>
+    <symbol id="i-shield" viewBox="0 0 20 20"><path d="M10 3 4 5v5c0 3.5 2.5 6 6 7.5 3.5-1.5 6-4 6-7.5V5z"/></symbol>
+    <symbol id="i-download" viewBox="0 0 20 20"><path d="M10 3v9m-4-4 4 4 4-4M4 16h12"/></symbol>
+    <symbol id="i-menu" viewBox="0 0 20 20"><path d="M10 4.5v.01M10 10v.01M10 15.5v.01"/></symbol>
+    <symbol id="i-up" viewBox="0 0 20 20"><path d="m5 12 5-5 5 5"/></symbol>
+    <symbol id="i-down" viewBox="0 0 20 20"><path d="m5 8 5 5 5-5"/></symbol>
+    <symbol id="i-sound" viewBox="0 0 20 20"><path d="M4 8v4h3l4 3V5L7 8zM14 7.5a4 4 0 0 1 0 5"/></symbol>
+    <symbol id="i-muted" viewBox="0 0 20 20"><path d="M4 8v4h3l4 3V5L7 8zM14 8l4 4m0-4-4 4"/></symbol>
+  </svg>
+
+  <header id="header">
     <div class="tabbar">
       <div id="tabs" role="tablist"></div>
-      <button id="new-tab" title="Tab mới" aria-label="Tab mới">+</button>
+      <button id="new-tab" title="Tab mới" aria-label="Tab mới"><svg><use href="#i-plus"/></svg></button>
+      <span id="private-badge" hidden>Riêng tư</span>
     </div>
+
     <form id="toolbar">
-      <button type="button" id="back" title="Quay lại" aria-label="Quay lại">←</button>
-      <button type="button" id="forward" title="Tiến tới" aria-label="Tiến tới">→</button>
-      <button type="button" id="reload" title="Tải lại" aria-label="Tải lại">⟳</button>
-      <input id="address" type="text" placeholder="Tìm kiếm hoặc nhập địa chỉ" aria-label="Địa chỉ" spellcheck="false" autocomplete="off">
+      <button type="button" id="back" title="Quay lại" aria-label="Quay lại"><svg><use href="#i-back"/></svg></button>
+      <button type="button" id="forward" title="Tiến tới" aria-label="Tiến tới"><svg><use href="#i-forward"/></svg></button>
+      <button type="button" id="reload" title="Tải lại" aria-label="Tải lại"><svg><use href="#i-reload"/></svg></button>
+      <div class="field">
+        <span id="insecure" title="Kết nối tới trang này không được mã hóa" hidden>Không bảo mật</span>
+        <input id="address" type="text" placeholder="Tìm kiếm hoặc nhập địa chỉ" aria-label="Địa chỉ" spellcheck="false" autocomplete="off"
+          role="combobox" aria-expanded="false" aria-controls="suggestions">
+        <button type="button" id="zoom" title="Về 100%" hidden></button>
+        <button type="button" id="star" title="Lưu dấu trang" aria-label="Lưu dấu trang"><svg><use href="#i-star"/></svg></button>
+      </div>
+      <button type="button" id="shield"><svg><use href="#i-shield"/></svg><span id="shield-count"></span></button>
+      <button type="button" id="downloads" title="Tải xuống" aria-label="Tải xuống"><svg><use href="#i-download"/></svg></button>
+      <button type="button" id="menu" title="Menu" aria-label="Menu"><svg><use href="#i-menu"/></svg></button>
     </form>
+
+    <div id="bookmarks-bar" hidden></div>
+
+    <form id="find" class="strip" hidden>
+      <input id="find-text" type="text" placeholder="Tìm trong trang" aria-label="Tìm trong trang" spellcheck="false">
+      <span id="find-count" aria-live="polite"></span>
+      <button type="button" id="find-prev" title="Kết quả trước" aria-label="Kết quả trước"><svg><use href="#i-up"/></svg></button>
+      <button type="submit" title="Kết quả sau" aria-label="Kết quả sau"><svg><use href="#i-down"/></svg></button>
+      <button type="button" id="find-close" title="Đóng" aria-label="Đóng"><svg><use href="#i-close"/></svg></button>
+    </form>
+
+    <div id="popup" class="strip" hidden>
+      <span id="popup-text"></span>
+      <button type="button" id="popup-open" class="action">Mở</button>
+      <button type="button" id="popup-close" class="action">Bỏ qua</button>
+    </div>
+
+    <form id="auth" class="strip" hidden>
+      <span id="auth-text"></span>
+      <input id="auth-user" type="text" placeholder="Tên đăng nhập" aria-label="Tên đăng nhập" autocomplete="off">
+      <input id="auth-password" type="password" placeholder="Mật khẩu" aria-label="Mật khẩu" autocomplete="off">
+      <button type="submit" class="action primary">Đăng nhập</button>
+      <button type="button" id="auth-cancel" class="action">Hủy</button>
+    </form>
+
+    <div id="suggestions" role="listbox" hidden></div>
   </header>
-  <main>
-    <section id="blank"><h1>Dewdew</h1><p>Nhập địa chỉ hoặc từ khóa vào thanh phía trên để bắt đầu.</p></section>
-    <section id="error" hidden>
-      <h1>Không mở được trang</h1>
-      <p id="error-url"></p>
-      <p id="error-text"></p>
-      <button id="retry">Thử lại</button>
-    </section>
-  </main>
+
+  <main id="main"></main>
+  <script src="dom.js"></script>
+  <script src="pages.js"></script>
   <script src="ui.js"></script>
 </body>
 </html>

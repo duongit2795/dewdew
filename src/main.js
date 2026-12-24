@@ -1,74 +1,260 @@
+const fs = require('node:fs')
 const path = require('node:path')
-const { app, BrowserWindow, Menu, ipcMain, session } = require('electron')
-const { Tabs } = require('./tabs')
-const { buildAppMenu, showContextMenu } = require('./menu')
+const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, session } = require('electron')
+const { Store } = require('./store')
+const { Settings } = require('./settings')
+const { History, suggest } = require('./history')
+const { Bookmarks } = require('./bookmarks')
+const { Downloads } = require('./downloads')
+const { Window } = require('./window')
+const { buildAppMenu } = require('./menu')
 const { setupPermissions } = require('./permissions')
 const { browserUserAgent } = require('./user-agent')
+const { hostOf, shouldBlock } = require('./adblock')
+const { isWebUrl } = require('./address')
 
-let win = null
-let tabs = null
+if (app.commandLine.hasSwitch('user-data-dir')) {
+  app.setPath('userData', path.resolve(app.commandLine.getSwitchValue('user-data-dir')))
+}
 
-app.userAgentFallback = browserUserAgent(app.userAgentFallback, app.getName(), app.getVersion())
-
-function createWindow() {
-  win = new BrowserWindow({
-    width: 1280,
-    height: 800,
-    minWidth: 480,
-    minHeight: 320,
-    title: 'Dewdew',
-    autoHideMenuBar: true,
-    webPreferences: {
-      preload: path.join(__dirname, 'preload.js'),
-      sandbox: true,
-      contextIsolation: true,
-      nodeIntegration: false
+class Browser {
+  constructor() {
+    const store = (name, fallback) => new Store(path.join(app.getPath('userData'), 'dewdew', `${name}.json`), fallback)
+    this.stores = {
+      settings: store('settings', {}),
+      bookmarks: store('bookmarks', []),
+      history: store('history', []),
+      downloads: store('downloads', []),
+      session: store('session', [])
     }
-  })
-  const current = new Tabs(win, {
-    onContextMenu: (tab, params) => showContextMenu(current, tab, params)
-  })
-  tabs = current
+    this.settings = new Settings(this.stores.settings)
+    this.bookmarks = new Bookmarks(this.stores.bookmarks)
+    this.history = new History(this.stores.history)
+    this.downloads = new Downloads(this.stores.downloads, { settings: this.settings, onChange: () => this.dataChanged() })
+    this.downloads.onStart = (wc) => this.closeEmptyDownloadTab(wc)
+    this.windows = [] // cửa sổ dùng gần nhất ở cuối
+    this.privateSession = null
+    this.quitting = false
+    nativeTheme.themeSource = this.settings.get('theme')
+    this.setupSession(session.defaultSession, false)
+  }
 
-  // Cửa sổ giao diện chỉ được hiển thị giao diện, không bao giờ mở trang web.
-  win.webContents.on('will-navigate', (event) => event.preventDefault())
-  win.webContents.setWindowOpenHandler(() => ({ action: 'deny' }))
-  win.webContents.once('did-finish-load', () => current.create())
-  win.on('closed', () => {
-    current.closeAll()
-    win = null
-    tabs = null
-  })
-  win.loadFile(path.join(__dirname, 'ui', 'index.html'))
+  setupSession(ses, isPrivate) {
+    setupPermissions(ses, (wc) => this.ownerOf(wc)?.window.win ?? BrowserWindow.fromWebContents(wc))
+    this.downloads.watch(ses, isPrivate)
+    ses.webRequest.onBeforeRequest(({ url, webContentsId, resourceType }, callback) => {
+      const { tab } = this.ownerOf(webContentsId) ?? {}
+      const cancel = resourceType !== 'mainFrame' && this.settings.get('blockAds') &&
+        shouldBlock(url, tab?.url ?? '') && !this.settings.get('allowAdsOn').includes(hostOf(tab?.url))
+      callback({ cancel })
+      if (cancel && tab) {
+        tab.blocked++
+        this.ownerOf(webContentsId).window.tabs.update()
+      }
+    })
+  }
+
+  // Mọi cửa sổ riêng tư dùng chung một session trong bộ nhớ, bị bỏ khi đóng cửa sổ cuối.
+  openWindow({ isPrivate = false, ...options } = {}) {
+    if (isPrivate && !this.privateSession) {
+      this.privateSession = session.fromPartition(`private-${Date.now()}`)
+      this.setupSession(this.privateSession, true)
+    }
+    const window = new Window(this, {
+      ...options, isPrivate, session: isPrivate ? this.privateSession : session.defaultSession
+    })
+    this.windows.push(window)
+    window.win.on('focus', () => {
+      this.windows = [...this.windows.filter((w) => w !== window), window]
+    })
+    return window
+  }
+
+  windowClosed(window) {
+    this.windows = this.windows.filter((w) => w !== window)
+    if (window.isPrivate && !this.windows.some((w) => w.isPrivate)) {
+      this.downloads.forgetPrivate()
+      this.privateSession.clearStorageData()
+      this.privateSession = null
+    }
+    this.saveSession()
+  }
+
+  currentWindow() {
+    const focused = BrowserWindow.getFocusedWindow()
+    return focused ? this.windows.find((w) => w.win === focused) : this.windows.at(-1)
+  }
+
+  // Tìm cửa sổ và tab chứa một webContents (hoặc id của nó).
+  ownerOf(wc) {
+    const id = typeof wc === 'number' ? wc : wc?.id
+    for (const window of this.windows) {
+      const tab = window.tabs.list.find((t) => t.view.webContents?.id === id)
+      if (tab) return { window, tab }
+    }
+    return null
+  }
+
+  // Liên kết tải file mở ra tab mới thì để lại tab trống, nên đóng nó.
+  closeEmptyDownloadTab(wc) {
+    const owner = this.ownerOf(wc)
+    if (owner?.tab.fromPage && !owner.tab.url && owner.window.tabs.list.length > 1) setImmediate(() => owner.window.tabs.close(owner.tab.id))
+  }
+
+  dataChanged() {
+    for (const window of this.windows) window.sendData()
+  }
+
+  removeBookmark(url) {
+    this.bookmarks.remove(url)
+    this.dataChanged()
+  }
+
+  setSetting(key, value) {
+    if (!this.settings.set(key, value)) return
+    if (key === 'theme') nativeTheme.themeSource = value
+    this.dataChanged()
+  }
+
+  async importBookmarks(win) {
+    const { filePaths: [file] } = await dialog.showOpenDialog(win, {
+      properties: ['openFile'], filters: [{ name: 'Dấu trang HTML', extensions: ['html', 'htm'] }]
+    })
+    if (!file) return
+    try {
+      const count = this.bookmarks.importHtml(fs.readFileSync(file, 'utf8'))
+      this.dataChanged()
+      dialog.showMessageBox(win, { message: `Đã nhập ${count} dấu trang mới.` })
+    } catch (error) {
+      dialog.showErrorBox('Không nhập được dấu trang', error.message)
+    }
+  }
+
+  async exportBookmarks(win) {
+    const { filePath } = await dialog.showSaveDialog(win, {
+      defaultPath: path.join(app.getPath('documents'), 'dewdew-bookmarks.html')
+    })
+    if (!filePath) return
+    try {
+      fs.writeFileSync(filePath, this.bookmarks.toHtml())
+    } catch (error) {
+      dialog.showErrorBox('Không xuất được dấu trang', error.message)
+    }
+  }
+
+  async clearData({ history, cookies, cache }) {
+    if (history) this.history.clear()
+    if (cookies) await session.defaultSession.clearStorageData()
+    if (cache) await session.defaultSession.clearCache()
+    return true
+  }
+
+  // Hỏi một lần nếu đóng trình duyệt lúc còn file đang tải.
+  confirmQuit() {
+    if (this.quitConfirmed || !this.downloads.items.size) return true
+    const choice = dialog.showMessageBoxSync({
+      type: 'question', message: 'Còn file đang tải xuống. Vẫn thoát?', detail: 'Các file đang tải sẽ bị hủy.',
+      buttons: ['Tiếp tục tải', 'Thoát'], defaultId: 0, cancelId: 0
+    })
+    this.quitConfirmed = choice === 1
+    return this.quitConfirmed
+  }
+
+  // Khi thoát, các cửa sổ đóng lần lượt; giữ lại bản lưu trước lúc đó.
+  saveSession() {
+    const windows = this.windows.filter((w) => !w.isPrivate && !w.win.isDestroyed())
+    if (this.quitting || !windows.length) return
+    this.stores.session.value = windows.map((w) => {
+      const { width, height } = w.win.getNormalBounds()
+      return { width, height, maximized: w.win.isMaximized(), ...w.tabs.session() }
+    }).filter((w) => w.tabs.length)
+    this.stores.session.save()
+  }
+
+  start(urls) {
+    const saved = this.settings.get('restoreSession') ? this.stores.session.value : []
+    const windows = saved
+      .map((w) => ({ ...w, tabs: Array.isArray(w?.tabs) ? w.tabs.filter((t) => isWebUrl(t?.url)) : [] }))
+      .filter((w) => w.tabs.length)
+      .map((w) => ({ ...w, active: Math.min(w.active || 0, w.tabs.length - 1) }))
+    if (!windows.length) return this.openWindow({ urls })
+    // Liên kết mở từ ứng dụng khác vào chung cửa sổ cuối.
+    windows.forEach((restored, i) => this.openWindow({ restored, urls: i === windows.length - 1 ? urls : [] }))
+  }
+
+  openUrls(urls) {
+    const window = this.windows.findLast((w) => !w.isPrivate)
+    if (!window || window.win.webContents.isLoading()) return this.openWindow({ urls })
+    urls.forEach((url) => window.tabs.create(url))
+    if (window.win.isMinimized()) window.win.restore()
+    window.win.focus()
+  }
+
+  flush() {
+    for (const store of Object.values(this.stores)) store.flush()
+  }
 }
 
-const commands = {
-  'new-tab': () => tabs.create(),
-  'close-tab': (id) => tabs.close(id),
-  'activate-tab': (id) => tabs.activate(id),
-  navigate: (input) => tabs.navigate(String(input)),
-  back: () => tabs.back(),
-  forward: () => tabs.forward(),
-  reload: () => tabs.reload(),
-  stop: () => tabs.stop()
-}
+const urlsIn = (argv) => argv.slice(1).filter((arg) => /^https?:/i.test(arg) && isWebUrl(arg))
 
-for (const [name, run] of Object.entries(commands)) {
-  ipcMain.on(name, (event, arg) => {
-    if (win && event.sender === win.webContents) run(arg)
+if (!app.requestSingleInstanceLock()) {
+  app.quit()
+} else {
+  app.userAgentFallback = browserUserAgent(app.userAgentFallback, app.getName(), app.getVersion())
+  let browser = null
+  const early = urlsIn(process.argv)
+
+  app.on('second-instance', (_event, argv) => {
+    const urls = urlsIn(argv)
+    if (urls.length) browser?.openUrls(urls)
+    else browser?.openWindow()
   })
+  app.on('open-url', (event, url) => {
+    event.preventDefault()
+    if (!isWebUrl(url)) return
+    if (browser) browser.openUrls([url])
+    else early.push(url)
+  })
+
+  // Chỉ giao diện được gửi lệnh; lệnh lạ bị bỏ qua.
+  const windowOf = (event) => browser?.windows.find((w) => !w.win.isDestroyed() && w.win.webContents === event.sender)
+  ipcMain.on('command', (event, name, ...args) => {
+    const commands = windowOf(event)?.commands()
+    if (commands && Object.hasOwn(commands, name)) commands[name](...args)
+  })
+  const queries = {
+    suggest: (text) => suggest(String(text), browser.bookmarks.list, browser.history),
+    history: (text) => browser.history.search(String(text)),
+    'top-sites': () => browser.history.topSites(),
+    'remove-history': (url) => browser.history.remove(url),
+    'clear-data': (what) => browser.clearData(what)
+  }
+  ipcMain.handle('query', (event, name, ...args) => {
+    if (windowOf(event) && Object.hasOwn(queries, name)) return queries[name](...args)
+  })
+
+  // Trang web yêu cầu tên đăng nhập và mật khẩu (HTTP authentication).
+  app.on('login', (event, wc, details, authInfo, callback) => {
+    const owner = browser?.ownerOf(wc)
+    if (!owner) return
+    event.preventDefault()
+    owner.window.tabs.askAuth(owner.tab, {
+      host: `${authInfo.host}:${authInfo.port}`, realm: authInfo.realm, secure: details.url.startsWith('https:')
+    }, callback)
+  })
+
+  app.whenReady().then(() => {
+    browser = new Browser()
+    Menu.setApplicationMenu(buildAppMenu(browser))
+    browser.start(early)
+    app.on('activate', () => { if (!browser.windows.length) browser.openWindow() })
+  })
+  app.on('before-quit', (event) => {
+    if (!browser) return
+    if (!browser.confirmQuit()) return event.preventDefault()
+    browser.saveSession()
+    browser.quitting = true
+  })
+  app.on('will-quit', () => browser?.flush())
+  app.on('window-all-closed', () => { if (process.platform !== 'darwin') app.quit() })
 }
-
-app.whenReady().then(() => {
-  setupPermissions(session.defaultSession, () => win)
-  Menu.setApplicationMenu(buildAppMenu({
-    getTabs: () => tabs,
-    newTab: () => (tabs ? tabs.create() : createWindow())
-  }))
-  createWindow()
-  app.on('activate', () => { if (!win) createWindow() })
-})
-
-app.on('window-all-closed', () => {
-  if (process.platform !== 'darwin') app.quit()
-})
