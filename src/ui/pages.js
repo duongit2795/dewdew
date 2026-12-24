@@ -245,6 +245,87 @@ const PAGES = {
     }
   },
 
+  network(data) {
+    // ---- User-Agent ----
+    const agent = h('textarea', { spellcheck: false, ariaLabel: 'User-Agent', value: data.userAgent })
+    const agentStatus = h('span', { class: 'status', role: 'status' })
+    const show = (el, error, done) => {
+      el.classList.toggle('failed', Boolean(error))
+      el.textContent = error ?? done
+    }
+    async function applyAgent(value) {
+      const error = await browser.query('set-user-agent', value)
+      show(agentStatus, error, value ? 'Đã đổi trên toàn bộ Dewdew.' : 'Đã về mặc định.')
+      return !error
+    }
+    const presets = h('div', { class: 'list' })
+
+    // ---- Proxy ----
+    const server = h('input', { type: 'text', placeholder: '1.2.3.4:8080', spellcheck: false })
+    const username = h('input', { type: 'text', autocomplete: 'off', spellcheck: false })
+    const password = h('input', { type: 'password', autocomplete: 'off' })
+    const proxyStatus = h('span', { class: 'status', role: 'status' })
+    const hint = h('p', { class: 'empty' })
+    async function applyProxy(proxy) {
+      const error = await browser.query('set-proxy', proxy)
+      show(proxyStatus, error, proxy.server ? 'Đã bật proxy trên toàn bộ Dewdew.' : 'Đã tắt proxy.')
+    }
+    const form = h('form', {
+      onsubmit: (event) => {
+        event.preventDefault()
+        applyProxy({ server: server.value, username: username.value, password: password.value })
+      }
+    },
+    h('div', { class: 'fields' }, h('label', {}, 'Địa chỉ proxy', server), h('label', {}, 'Tên đăng nhập (nếu có)', username), h('label', {}, 'Mật khẩu (nếu có)', password)),
+    h('div', { class: 'actions flush' },
+      h('button', { type: 'submit', class: 'action primary' }, 'Bật proxy'),
+      h('button', { type: 'button', class: 'action', onclick: () => applyProxy({ server: '' }) }, 'Tắt proxy'),
+      h('button', { type: 'button', class: 'action', onclick: () => browser.send('open-url', 'https://api.ipify.org/') }, 'Xem IP hiện tại'),
+      proxyStatus))
+
+    browser.query('network').then(({ presets: list, canSavePassword }) => {
+      presets.replaceChildren(...list.map(({ name, value }) => h('div', { class: 'row' },
+        h('button', { class: 'preset', title: value, onclick: () => { agent.value = value; applyAgent(value) } },
+          h('span', { class: 'name' }, name), h('span', { class: 'host' }, value)))))
+      hint.textContent = 'Hỗ trợ http, https, socks4 và socks5. Dán được cả dạng máy:cổng:tên:mật khẩu. ' +
+        'Khi proxy hỏng, trang sẽ báo lỗi chứ không tự dùng IP thật.' +
+        (canSavePassword ? '' : ' Máy này chưa có kho khóa nên mật khẩu proxy chỉ được nhớ đến khi đóng Dewdew.')
+    })
+
+    let shown = ''
+    function update({ userAgent, settings }) {
+      const key = JSON.stringify([userAgent, settings.proxy, settings.proxyUser])
+      if (key === shown) return
+      shown = key
+      agent.value = userAgent
+      server.value = settings.proxy
+      username.value = settings.proxyUser
+      password.value = ''
+      password.placeholder = settings.proxyUser ? '••••••••' : ''
+    }
+    update(data)
+    return {
+      update,
+      el: h('section', { class: 'page' },
+        heading('User-Agent và Proxy'),
+        h('p', { class: 'empty' }, 'Áp dụng cho mọi tab và cửa sổ, kể cả riêng tư. Các trang đang mở sẽ được tải lại, nên hãy gửi hoặc lưu nội dung đang nhập dở trước.'),
+        h('h2', {}, 'User-Agent'),
+        agent,
+        h('div', { class: 'actions flush' },
+          button('Áp dụng', () => applyAgent(agent.value), 'primary'),
+          button('Random', async () => {
+            const value = await browser.query('random-user-agent', agent.value.trim())
+            if (await applyAgent(value)) agent.value = value
+          }),
+          button('Về mặc định', () => applyAgent('')),
+          agentStatus),
+        h('h2', {}, 'Mẫu gợi ý'),
+        presets,
+        h('h2', {}, 'Proxy'),
+        form, hint)
+    }
+  },
+
   settings(data) {
     const el = h('section', { class: 'page' })
     const set = (key) => (event) => browser.send('set-setting', key,
@@ -337,6 +418,10 @@ const ERRORS = {
   ERR_CONNECTION_REFUSED: 'Máy chủ từ chối kết nối.',
   ERR_CONNECTION_TIMED_OUT: 'Máy chủ mất quá nhiều thời gian để trả lời.',
   ERR_CONNECTION_RESET: 'Kết nối bị ngắt giữa chừng.',
+  ERR_PROXY_CONNECTION_FAILED: 'Không kết nối được tới proxy. Hãy kiểm tra địa chỉ, hoặc tắt proxy bằng nút quả địa cầu.',
+  ERR_TUNNEL_CONNECTION_FAILED: 'Proxy từ chối mở trang này. Hãy kiểm tra tài khoản proxy.',
+  ERR_SOCKS_CONNECTION_FAILED: 'Không mở được trang qua proxy SOCKS.',
+  ERR_NO_SUPPORTED_PROXIES: 'Loại proxy này không được hỗ trợ.',
   ERR_CERT_DATE_INVALID: 'Chứng chỉ bảo mật của trang đã hết hạn, hoặc đồng hồ máy bạn sai giờ.',
   ERR_CERT_COMMON_NAME_INVALID: 'Chứng chỉ bảo mật không khớp với trang này. Kết nối có thể bị giả mạo.',
   ERR_CERT_AUTHORITY_INVALID: 'Không xác minh được chứng chỉ bảo mật của trang. Kết nối có thể bị giả mạo.'

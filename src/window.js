@@ -7,7 +7,7 @@ const { showContextMenu, showExtensionMenu, showMainMenu, showTabMenu, showBookm
 
 // Một cửa sổ trình duyệt: giao diện (index.html) và các tab nằm trên nó.
 class Window {
-  constructor(browser, { session, uiSession, isPrivate, urls = [], restored = null }) {
+  constructor(browser, { session, uiSession, networkReady, isPrivate, urls = [], restored = null }) {
     this.browser = browser
     this.isPrivate = isPrivate
     this.session = session
@@ -69,7 +69,10 @@ class Window {
       this.tabs.closeAll()
       browser.windowClosed(this)
     })
-    this.win.loadFile(path.join(__dirname, 'ui', 'index.html'))
+    // Session riêng tư phải có proxy xong mới được mở trang.
+    Promise.resolve(networkReady).then(() => {
+      if (!this.win.isDestroyed()) this.win.loadFile(path.join(__dirname, 'ui', 'index.html'))
+    })
   }
 
   // Popup không có thanh địa chỉ, nên tiêu đề luôn ghi rõ đang ở trang nào.
@@ -92,7 +95,8 @@ class Window {
     this.win.webContents.send('data', {
       isPrivate: this.isPrivate,
       version: app.getVersion(),
-      settings: settings.all(),
+      settings: { ...settings.all(), proxySecret: undefined },
+      userAgent: this.browser.network.userAgent,
       bookmarks: bookmarks.list,
       downloads: downloads.list(this.isPrivate),
       extensions: this.isPrivate ? [] : extensions.list(),

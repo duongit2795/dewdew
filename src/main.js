@@ -8,6 +8,7 @@ const { Bookmarks } = require('./bookmarks')
 const { Downloads } = require('./downloads')
 const { Extensions } = require('./extensions')
 const { Logins } = require('./logins')
+const { Network } = require('./network')
 const { Passwords } = require('./passwords')
 const { Updater } = require('./updater')
 const { Window } = require('./window')
@@ -43,6 +44,7 @@ class Browser {
     if (process.platform === 'linux' && app.commandLine.getSwitchValue('password-store') === 'basic') safeStorage.setUsePlainTextEncryption(true)
     this.passwords = new Passwords(this.stores.passwords, safeStorage)
     this.logins = new Logins(this)
+    this.network = new Network({ settings: this.settings, cipher: safeStorage, onChange: () => this.dataChanged() })
     this.windows = [] // cửa sổ dùng gần nhất ở cuối
     this.privateSession = null
     this.quitting = false
@@ -51,7 +53,15 @@ class Browser {
     this.uiSession = session.fromPartition('dewdew-ui')
     Extensions.handleIcons(this.uiSession)
     this.extensions = new Extensions(this)
-    this.updater = new Updater({ settings: this.settings, onChange: () => this.dataChanged() })
+  }
+
+  // Chạy trước khi mở cửa sổ. Proxy đi trước tiên, vì tiện ích và bộ cập nhật dùng mạng ngay.
+  async prepare() {
+    await this.network.start()
+    this.network.uiSession = this.uiSession
+    await this.network.add(this.uiSession)
+    await this.extensions.load() // trước khi mở tab, để tiện ích chạy được trên trang khôi phục
+    this.updater = new Updater({ settings: this.settings, network: this.network, onChange: () => this.dataChanged() })
   }
 
   setupSession(ses, isPrivate) {
@@ -74,10 +84,12 @@ class Browser {
     if (isPrivate && !this.privateSession) {
       this.privateSession = session.fromPartition(`private-${Date.now()}`)
       this.setupSession(this.privateSession, true)
+      this.privateReady = this.network.add(this.privateSession)
     }
     const window = new Window(this, {
       ...options,
       isPrivate,
+      networkReady: isPrivate ? this.privateReady : null,
       session: isPrivate ? this.privateSession : session.defaultSession,
       // Favicon của cửa sổ riêng tư không được lẫn sang cửa sổ thường.
       uiSession: isPrivate ? this.privateSession : this.uiSession
@@ -94,6 +106,7 @@ class Browser {
     if (window.isPrivate && !this.windows.some((w) => w.isPrivate)) {
       this.downloads.forgetPrivate()
       this.privateSession.clearStorageData()
+      this.network.forget(this.privateSession)
       this.privateSession = null
     }
     this.saveSession()
@@ -118,6 +131,12 @@ class Browser {
   closeEmptyDownloadTab(wc) {
     const owner = this.ownerOf(wc)
     if (owner?.tab.fromPage && !owner.tab.url && owner.window.tabs.list.length > 1) setImmediate(() => owner.window.tabs.close(owner.tab.id))
+  }
+
+  async applyNetwork(change) {
+    const error = await change()
+    if (!error) for (const window of this.windows) window.tabs.reloadAll()
+    return error
   }
 
   dataChanged() {
@@ -295,6 +314,10 @@ if (!app.requestSingleInstanceLock()) {
     suggest: (text) => suggest(String(text), browser.bookmarks.list, browser.history),
     history: (text) => browser.history.search(String(text)),
     'top-sites': () => browser.history.topSites(),
+    network: () => ({ presets: browser.network.presets(), canSavePassword: browser.passwords.available }),
+    'random-user-agent': (template) => browser.network.random(template),
+    'set-user-agent': (value) => browser.applyNetwork(() => browser.network.setUserAgent(value)),
+    'set-proxy': (proxy) => browser.applyNetwork(() => browser.network.setProxyServer(proxy ?? {})),
     passwords: () => ({ available: browser.passwords.available, list: browser.passwords.list() }),
     'reveal-password': (id) => browser.passwords.get(id)?.password ?? null,
     'remove-history': (url) => browser.history.remove(url),
@@ -306,17 +329,22 @@ if (!app.requestSingleInstanceLock()) {
 
   // Trang web yêu cầu tên đăng nhập và mật khẩu (HTTP authentication).
   app.on('login', (event, wc, details, authInfo, callback) => {
+    const proxy = authInfo.isProxy && browser?.network.proxyLogin(details, wc)
+    if (proxy) {
+      event.preventDefault()
+      return callback(proxy.username, proxy.password)
+    }
     const owner = browser?.ownerOf(wc)
     if (!owner) return
     event.preventDefault()
     owner.window.tabs.askAuth(owner.tab, {
-      host: `${authInfo.host}:${authInfo.port}`, realm: authInfo.realm, secure: details.url.startsWith('https:')
+      host: `${authInfo.host}:${authInfo.port}`, realm: authInfo.realm, secure: !authInfo.isProxy && details.url.startsWith('https:')
     }, callback)
   })
 
   app.whenReady().then(async () => {
     const starting = new Browser()
-    await starting.extensions.load() // trước khi mở tab, để tiện ích chạy được trên trang khôi phục
+    await starting.prepare()
     browser = starting
     Menu.setApplicationMenu(buildAppMenu(browser))
     browser.start(early)

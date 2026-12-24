@@ -9,6 +9,7 @@ Trình duyệt web cho Windows, macOS và Linux, xây trên Electron (engine Chr
 - **Mật khẩu:** hỏi lưu khi đăng nhập, điền khi bạn bấm, nhập và xuất CSV
 - **Tiện ích Chrome:** cài thẳng từ Chrome Web Store
 - **Tự cập nhật** trên Windows và Linux; macOS báo khi có bản mới
+- **Đổi User-Agent và proxy** cho toàn bộ trình duyệt bằng nút quả địa cầu: chọn mẫu, tự nhập hoặc random số phiên bản
 - **Riêng tư:** cửa sổ riêng tư, chặn quảng cáo và trình theo dõi, hỏi trước khi cấp quyền
 - **Giao diện** sáng và tối
 
@@ -69,6 +70,7 @@ Chạy bằng người dùng thường, vì root phải tắt sandbox và khi đ
 - `src/tabs.js`: các tab trong cửa sổ, mỗi tab là một `WebContentsView`
 - `src/menu.js`: menu, phím tắt, menu chuột phải
 - `src/history.js`, `bookmarks.js`, `downloads.js`, `settings.js`: dữ liệu, lưu bằng `store.js`
+- `src/network.js`: User-Agent và proxy cho toàn trình duyệt; `proxy.js` đọc các cách viết địa chỉ proxy
 - `src/passwords.js`: kho mật khẩu mã hóa; `logins.js` và `page-preload.js` nhận ra ô đăng nhập trong trang
 - `src/extensions.js`: tiện ích Chrome; `updater.js`: tự cập nhật
 - `vendor/adm-zip/`: bản giải nén an toàn thay cho thư viện `adm-zip` đang có lỗ hổng
@@ -81,4 +83,6 @@ Trang web chạy trong sandbox và không gọi được Node.js. `page-preload.
 
 - **Tiện ích:** Electron chỉ hỗ trợ một phần API của Chrome, và chỉ nhận tiện ích Manifest V3 từ cửa hàng. Tiện ích chặn quảng cáo có thể không chặn được yêu cầu mạng.
 - **Mật khẩu:** được mã hóa bằng khóa của hệ điều hành (Keychain, DPAPI, GNOME Keyring hoặc KWallet). Ai dùng được tài khoản máy tính của bạn thì xem được mật khẩu. Không điền trong iframe và cửa sổ popup.
+- **User-Agent:** chỉ đổi chuỗi User-Agent. Trang web vẫn có thể nhận ra máy thật qua kích thước màn hình, `navigator.platform`...
+- **Proxy:** hỗ trợ http, https, socks4, socks5; SOCKS có mật khẩu thì Chromium không hỗ trợ. Địa chỉ `localhost` luôn đi thẳng.
 - **Chưa có:** đồng bộ giữa các máy, video có DRM (Netflix).

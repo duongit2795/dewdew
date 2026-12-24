@@ -4,11 +4,12 @@ const fs = require('node:fs')
 const os = require('node:os')
 const path = require('node:path')
 const { internalPage, toUrl } = require('../src/address')
-const { browserUserAgent } = require('../src/user-agent')
+const { browserUserAgent, isUserAgent, randomizeUserAgent } = require('../src/user-agent')
 const { shouldBlock } = require('../src/adblock')
 const { Bookmarks } = require('../src/bookmarks')
 const { History, suggest } = require('../src/history')
 const { Passwords, parseCsv } = require('../src/passwords')
+const { parseProxy } = require('../src/proxy')
 const { Settings } = require('../src/settings')
 const { Store } = require('../src/store')
 
@@ -126,4 +127,24 @@ test('mật khẩu: nhập CSV của Chrome, xuất rồi nhập lại', () => {
   const b = new Passwords(fake([]), cipher)
   assert.equal(b.importCsv(a.toCsv()), 2)
   assert.throws(() => b.importCsv('xin chào'))
+})
+
+test('random chỉ đổi số phiên bản', () => {
+  const sample = 'Mozilla/5.0 (Linux; Android 10; K) AppleWebKit/334.27 (KHTML, like Gecko) Chrome/837.220.597.355 Mobile Safari/394.590 OPR/770.316.192'
+  const shape = /^Mozilla\/5\.0 \(Linux; Android 10; K\) AppleWebKit\/\d{3}\.\d{2} \(KHTML, like Gecko\) Chrome\/\d{3}(\.\d{3}){3} Mobile Safari\/\d{3}\.\d{3} OPR\/\d{3}(\.\d{3}){2}$/
+  const results = new Set(Array.from({ length: 50 }, () => randomizeUserAgent(sample)))
+  assert.equal(results.size, 50)
+  for (const result of results) assert.match(result, shape)
+  assert.match(randomizeUserAgent('X/1 Chrome/150.0.0.0 Mobile/15E148'), /^X\/\d{3} Chrome\/\d{3}(\.\d{3}){3} Mobile\/15E148$/)
+  assert.ok(isUserAgent(sample) && !isUserAgent('a\r\nX: 1') && !isUserAgent('trình duyệt') && !isUserAgent(''))
+})
+
+test('proxy: các cách viết', () => {
+  const p = (server, username = '', password = '') => ({ server, username, password })
+  assert.deepEqual(parseProxy(' 1.2.3.4:8080 '), p('http://1.2.3.4:8080'))
+  assert.deepEqual(parseProxy('1.2.3.4:8080:an:mk:x'), p('http://1.2.3.4:8080', 'an', 'mk:x'))
+  assert.deepEqual(parseProxy('http://an:m%40k@Proxy.vn:3128/'), p('http://proxy.vn:3128', 'an', 'm@k'))
+  assert.deepEqual(parseProxy('socks5://proxy.vn'), p('socks5://proxy.vn:1080'))
+  assert.deepEqual(parseProxy('[::1]:80'), p('http://[::1]:80'))
+  for (const bad of ['', 'xin chào', 'ftp://a:1', 'a:99999', 'a:80;direct://', 'a:80,b:81', 'socks5://an:mk@a:1080']) assert.throws(() => parseProxy(bad), bad)
 })

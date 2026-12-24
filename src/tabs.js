@@ -7,7 +7,7 @@ const GESTURE_MS = 5000
 const MAX_CLOSED = 25
 
 const originOf = (url) => (URL.canParse(url) ? new URL(url).origin : null)
-const PAGE_TITLES = { history: 'Lịch sử', bookmarks: 'Dấu trang', downloads: 'Tải xuống', passwords: 'Mật khẩu', extensions: 'Tiện ích', settings: 'Cài đặt' }
+const PAGE_TITLES = { history: 'Lịch sử', bookmarks: 'Dấu trang', downloads: 'Tải xuống', passwords: 'Mật khẩu', extensions: 'Tiện ích', network: 'User-Agent và Proxy', settings: 'Cài đặt' }
 
 function titleOf(tab) {
   if (tab.page) return PAGE_TITLES[tab.page]
@@ -290,6 +290,14 @@ class Tabs {
     if (tab.error) this.load(tab, tab.error.url)
     else if (tab.url && ignoreCache) tab.view.webContents.reloadIgnoringCache()
     else if (tab.url) tab.view.webContents.reload()
+  }
+
+  // Tải lại mọi trang đang mở; tab ngủ sẽ dùng thiết lập mới khi được mở.
+  reloadAll() {
+    for (const tab of this.list) {
+      if (tab.error) this.load(tab, tab.error.url)
+      else if (tab.url) tab.view.webContents.reload()
+    }
   }
 
   // step 0 = về 100%

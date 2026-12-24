@@ -1,14 +1,14 @@
 {
   "name": "dewdew",
   "productName": "Dewdew",
-  "version": "1.1.0",
+  "version": "1.2.0",
   "description": "Trình duyệt web dựa trên Electron/Chromium",
   "private": true,
   "main": "src/main.js",
   "scripts": {
     "start": "electron .",
     "test": "node --test test/unit.test.js",
-    "test:e2e": "node --test test/e2e.test.js test/e2e-addons.test.js",
+    "test:e2e": "node --test test/e2e.test.js test/e2e-addons.test.js test/e2e-network.test.js",
     "dist": "electron-builder --publish never"
   },
   "devDependencies": {

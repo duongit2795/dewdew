@@ -14,6 +14,10 @@ const DEFAULTS = {
   askDownloadPath: false,
   savePasswords: true,
   autoUpdate: true,
+  userAgent: '',
+  proxy: '',
+  proxyUser: '',
+  proxySecret: '',
   allowAdsOn: [],
   neverSaveOn: [],
   unpackedExtensions: []

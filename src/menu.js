@@ -59,6 +59,7 @@ function template(browser) {
     page('Tải xuống', isMac ? 'Alt+Cmd+L' : 'Ctrl+J', 'downloads'),
     page('Mật khẩu', undefined, 'passwords'),
     page('Tiện ích', undefined, 'extensions'),
+    page('User-Agent và Proxy', undefined, 'network'),
     page('Cài đặt', 'CmdOrCtrl+,', 'settings')
   ]
   return { file, view, library }

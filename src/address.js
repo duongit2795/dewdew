@@ -1,4 +1,4 @@
-const PAGES = ['history', 'bookmarks', 'downloads', 'passwords', 'extensions', 'settings']
+const PAGES = ['history', 'bookmarks', 'downloads', 'passwords', 'extensions', 'network', 'settings']
 
 function isWebUrl(value) {
   try {

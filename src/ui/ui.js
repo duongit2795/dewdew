@@ -97,6 +97,11 @@ function renderToolbar() {
   $('shield').title = allowed ? 'Đang cho phép quảng cáo trên trang này. Bấm để chặn lại.'
     : `Đã chặn ${state.blocked} yêu cầu quảng cáo và theo dõi. Bấm để ngừng chặn trên trang này.`
   $('shield').setAttribute('aria-label', $('shield').title)
+  const { userAgent, proxy } = data.settings
+  $('network').classList.toggle('on', Boolean(userAgent || proxy))
+  $('network').title = userAgent || proxy
+    ? `Đang dùng ${[userAgent && 'User-Agent riêng', proxy && `proxy ${proxy}`].filter(Boolean).join(' và ')}` : 'User-Agent và Proxy'
+  $('network').setAttribute('aria-label', $('network').title)
   $('downloads').classList.toggle('on', data.downloads.some((d) => d.state === 'progressing'))
 
   // Chỉ ghi đè thanh địa chỉ khi đổi tab hoặc đổi trang, để không xóa chữ đang gõ.
@@ -324,6 +329,7 @@ $('reload').onclick = () => browser.send(activeTab()?.loading ? 'stop' : 'reload
 $('zoom').onclick = () => browser.send('reset-zoom')
 $('star').onclick = () => browser.send('toggle-bookmark')
 $('shield').onclick = () => browser.send('toggle-ads')
+$('network').onclick = () => browser.send('open-page', 'network')
 $('downloads').onclick = () => browser.send('open-page', 'downloads')
 $('menu').onclick = () => browser.send('menu')
 

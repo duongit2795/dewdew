@@ -7,7 +7,7 @@ const CHECK_MS = 4 * 60 * 60 * 1000
 // Tải bản mới từ GitHub Releases. electron-updater kiểm tra mã băm của file trước khi cài.
 // macOS chỉ tự cài được ứng dụng đã ký, nên ở đó chỉ báo và mở trang tải.
 class Updater {
-  constructor({ settings, onChange }) {
+  constructor({ settings, network, onChange }) {
     this.settings = settings
     this.onChange = onChange
     this.manual = process.platform === 'darwin'
@@ -20,6 +20,11 @@ class Updater {
     this.updater.logger = null
     this.updater.autoDownload = !this.manual
     this.updater.autoInstallOnAppQuit = !this.manual
+    this.updater.on('login', (_info, callback) => {
+      const proxy = network.proxyLogin({})
+      if (proxy) callback(proxy.username, proxy.password)
+      else callback()
+    })
     this.updater.on('checking-for-update', () => this.set({ status: 'checking' }))
     this.updater.on('update-not-available', () => this.set({ status: 'none' }))
     this.updater.on('update-available', ({ version }) => this.set({ status: this.manual ? 'available' : 'downloading', version, percent: 0 }))
