@@ -171,6 +171,80 @@ const PAGES = {
     }
   },
 
+  passwords() {
+    const list = h('div', { class: 'list' })
+    const search = h('input', { type: 'search', placeholder: 'Tìm trang hoặc tài khoản', class: 'search', oninput: () => render() })
+    let entries = []
+    let shown = ''
+    function render() {
+      const query = search.value.trim().toLowerCase()
+      const found = entries.filter((e) => `${e.origin} ${e.username}`.toLowerCase().includes(query))
+      list.replaceChildren(...found.map(({ id, origin, username }) => {
+        const secret = h('span', { class: 'secret' }, '••••••••')
+        const show = button('Hiện', async () => {
+          const hidden = show.textContent === 'Hiện'
+          secret.textContent = hidden ? await browser.query('reveal-password', id) ?? 'Không giải mã được trên máy này' : '••••••••'
+          show.textContent = hidden ? 'Ẩn' : 'Hiện'
+        })
+        const copy = button('Chép', () => {
+          browser.send('copy-password', id)
+          copy.textContent = 'Đã chép'
+          setTimeout(() => { copy.textContent = 'Chép' }, 2000)
+        })
+        return h('div', { class: 'row' },
+          link(`${origin}/`, h('span', { class: 'name' }, username || '(không có tên)'), h('span', { class: 'host' }, hostOf(origin))),
+          secret, show, copy, button('Xóa', () => browser.send('remove-password', id)))
+      }))
+      if (!found.length) list.replaceChildren(empty(query ? 'Không tìm thấy mật khẩu nào.' : 'Khi bạn đăng nhập vào một trang, Dewdew sẽ hỏi có lưu mật khẩu không.'))
+    }
+    async function update() {
+      const result = await browser.query('passwords')
+      const key = JSON.stringify(result)
+      if (key === shown) return
+      shown = key
+      entries = result.list
+      render()
+      if (!result.available) {
+        list.prepend(empty('Máy này chưa có kho khóa của hệ thống nên Dewdew không lưu mật khẩu. Trên Linux, hãy cài GNOME Keyring hoặc KWallet.'))
+      }
+    }
+    update()
+    return {
+      update,
+      el: h('section', { class: 'page' },
+        heading('Mật khẩu',
+          button('Nhập từ file CSV', () => browser.send('import-passwords')),
+          button('Xuất ra file CSV', () => browser.send('export-passwords'))),
+        search, list)
+    }
+  },
+
+  extensions(data) {
+    const list = h('div', { class: 'list' })
+    let shown = ''
+    function update({ extensions, isPrivate }) {
+      const key = JSON.stringify(extensions.map(({ id, version }) => [id, version]))
+      if (key === shown) return
+      shown = key
+      list.replaceChildren(...extensions.map((e) => h('div', { class: 'row' },
+        e.action ? h('img', { alt: '', class: 'extension-icon', src: `crx://extension-icon/${e.id}/64/2?partition=default` }) : null,
+        h('div', { class: 'info' }, h('span', { class: 'name' }, `${e.name} ${e.version}`), h('span', { class: 'host', title: e.description }, e.description)),
+        e.options && button('Tùy chọn', () => browser.send('extension-options', e.id)),
+        button('Xóa', () => browser.send('remove-extension', e.id)))))
+      if (!extensions.length) list.replaceChildren(empty(isPrivate ? 'Tiện ích không chạy trong cửa sổ riêng tư.' : 'Chưa có tiện ích nào.'))
+    }
+    update(data)
+    return {
+      update,
+      el: h('section', { class: 'page' },
+        heading('Tiện ích',
+          button('Mở Chrome Web Store', () => open('https://chromewebstore.google.com/category/extensions'), 'primary'),
+          button('Nạp từ thư mục...', () => browser.send('load-extension'))),
+        h('p', { class: 'empty' }, 'Dewdew hỗ trợ một phần các tính năng của tiện ích Chrome, nên một số tiện ích có thể không chạy đúng.'),
+        list)
+    }
+  },
+
   settings(data) {
     const el = h('section', { class: 'page' })
     const set = (key) => (event) => browser.send('set-setting', key,
@@ -204,6 +278,12 @@ const PAGES = {
     })
     const wipeRow = (key, label, hint) => h('label', { class: 'setting' }, h('span', {}, label, h('small', {}, hint)), wipe[key])
     const allowed = h('div', { class: 'list' })
+    const never = h('div', { class: 'list' })
+    const updateText = h('small', {})
+    const updateButton = button('Kiểm tra ngay', () => browser.send(data.update.status === 'ready' || data.update.status === 'available' ? 'install-update' : 'check-update'))
+    const sites = (key, hosts, text, action) => hosts.map((host) => h('div', { class: 'row' },
+      h('div', { class: 'info' }, h('span', { class: 'name' }, text(host))),
+      button(action, () => browser.send('set-setting', key, hosts.filter((other) => other !== host)))))
 
     el.append(
       heading('Cài đặt'),
@@ -216,21 +296,35 @@ const PAGES = {
       h('h2', {}, 'Quảng cáo và theo dõi'),
       check('blockAds', 'Chặn quảng cáo và trình theo dõi', 'Dùng danh sách gọn có sẵn, nên không chặn được mọi quảng cáo'),
       allowed,
+      h('h2', {}, 'Mật khẩu và tiện ích'),
+      check('savePasswords', 'Hỏi lưu mật khẩu khi đăng nhập', 'Mật khẩu được mã hóa bằng khóa của hệ điều hành'),
+      never,
+      h('div', { class: 'actions' }, button('Xem mật khẩu đã lưu', () => open('dewdew://passwords')), button('Quản lý tiện ích', () => open('dewdew://extensions'))),
+      h('h2', {}, 'Cập nhật'),
+      check('autoUpdate', 'Tự tải bản mới', 'Bản mới được cài khi bạn đóng trình duyệt'),
+      h('div', { class: 'setting' }, h('span', {}, `Dewdew ${data.version}`, updateText), updateButton),
       h('h2', {}, 'Xóa dữ liệu duyệt web'),
       wipeRow('history', 'Lịch sử', 'Danh sách trang đã mở'),
       wipeRow('cookies', 'Cookie và dữ liệu trang web', 'Bạn sẽ bị đăng xuất khỏi các trang'),
       wipeRow('cache', 'Bộ nhớ đệm', 'Ảnh và file tạm'),
-      h('div', { class: 'actions' }, clear, status),
-      h('p', { class: 'empty' }, `Dewdew ${data.version}`)
+      h('div', { class: 'actions' }, clear, status)
     )
-    function update({ settings }) {
+    function update(next) {
+      data = next
+      const { settings } = data
       for (const [key, input] of Object.entries(inputs)) {
         if (input.type === 'checkbox') input.checked = settings[key]
         else input.value = settings[key]
       }
-      allowed.replaceChildren(...settings.allowAdsOn.map((host) => h('div', { class: 'row' },
-        h('div', { class: 'info' }, h('span', { class: 'name' }, `Không chặn trên ${host}`)),
-        button('Chặn lại', () => browser.send('set-setting', 'allowAdsOn', settings.allowAdsOn.filter((h) => h !== host))))))
+      allowed.replaceChildren(...sites('allowAdsOn', settings.allowAdsOn, (host) => `Không chặn trên ${host}`, 'Chặn lại'))
+      never.replaceChildren(...sites('neverSaveOn', settings.neverSaveOn, (origin) => `Không hỏi trên ${hostOf(origin)}`, 'Hỏi lại'))
+      const { status, version, percent, message } = data.update
+      updateText.textContent = {
+        unsupported: 'Tự cập nhật chỉ hoạt động trên bản đã cài đặt.', idle: '', checking: 'Đang kiểm tra...', none: 'Bạn đang dùng bản mới nhất.',
+        available: `Đã có bản ${version}.`, downloading: `Đang tải bản ${version}: ${percent}%`, ready: `Bản ${version} đã sẵn sàng.`, error: message
+      }[status]
+      updateButton.textContent = { ready: 'Khởi động lại để cập nhật', available: 'Mở trang tải' }[status] ?? 'Kiểm tra ngay'
+      updateButton.disabled = ['unsupported', 'checking', 'downloading'].includes(status)
     }
     update(data)
     return { el, update }

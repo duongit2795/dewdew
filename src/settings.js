@@ -12,7 +12,11 @@ const DEFAULTS = {
   showBookmarksBar: true,
   blockAds: true,
   askDownloadPath: false,
-  allowAdsOn: []
+  savePasswords: true,
+  autoUpdate: true,
+  allowAdsOn: [],
+  neverSaveOn: [],
+  unpackedExtensions: []
 }
 
 const CHOICES = {

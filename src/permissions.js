@@ -11,7 +11,9 @@ const ASK = {
 
 function originOf(url) {
   try {
-    return new URL(url).origin
+    const { protocol, host, origin } = new URL(url)
+    if (protocol === 'chrome-extension:') return `${protocol}//${host}`
+    return origin === 'null' ? null : origin // trang không có nguồn rõ ràng thì không được cấp quyền
   } catch {
     return null
   }

@@ -3,15 +3,12 @@ const { test, before, after } = require('node:test')
 const assert = require('node:assert/strict')
 const fs = require('node:fs')
 const http = require('node:http')
-const os = require('node:os')
 const path = require('node:path')
-const { _electron } = require('playwright-core')
+const { TestBrowser, until } = require('./browser')
 
-const root = path.join(__dirname, '..')
-const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'dewdew-e2e-'))
-const shots = process.env.SHOTS
+const t = new TestBrowser()
+const { dir, errors } = t
 let app, ui, base, userAgent, pdf
-const errors = []
 
 const server = http.createServer((req, res) => {
   const url = new URL(req.url, 'http://x')
@@ -40,71 +37,26 @@ const server = http.createServer((req, res) => {
     <a id=leave href=/b>leave</a><pre id=cookie>${req.headers.cookie ?? ''}</pre>`)
 })
 
+const shot = (name) => t.shot(name)
+const title = (...args) => t.title(...args)
+const go = (...args) => t.go(...args)
+const webPage = (url) => t.webPage(url)
+const menu = (label) => t.menu(label)
+const watch = (page) => t.watch(page)
 async function launch(...args) {
-  const env = { ...process.env }
-  delete env.NODE_OPTIONS
-  app = await _electron.launch({
-    executablePath: process.env.DEWDEW_BIN || require('electron'),
-    args: [...(process.getuid?.() === 0 ? ['--no-sandbox'] : []), ...(process.env.DEWDEW_BIN ? [] : [root]), `--user-data-dir=${dir}`, ...args],
-    env,
-    colorScheme: null
-  })
-  app.process().stderr.on('data', (text) => { if (/Uncaught|UnhandledPromise|TypeError|ReferenceError/.test(text)) errors.push(String(text)) })
-  await app.evaluate(({ app }, downloads) => app.setPath('downloads', downloads), path.join(dir, 'tai'))
-  ui = await until(() => app.windows().find((page) => page.url().endsWith('index.html')))
-  watch(ui)
-  await ui.waitForSelector('.tab.active')
+  ui = await t.launch(...args)
+  app = t.app
 }
-function watch(page) {
-  page.setDefaultTimeout(8000)
-  page.on('pageerror', (error) => errors.push(error.stack))
-  page.on('console', (message) => { if (message.type() === 'error' && !/favicon|ERR_/.test(message.text())) errors.push(message.text()) })
-}
-async function until(check, what = check) {
-  for (let i = 0; i < 80; i++) {
-    const value = await check()
-    if (value) return value
-    await new Promise((resolve) => setTimeout(resolve, 100))
-  }
-  throw new Error(`Hết giờ chờ: ${what}`)
-}
-async function shot(name) {
-  if (!shots) return
-  await new Promise((resolve) => setTimeout(resolve, 400))
-  const png = await app.evaluate(async ({ desktopCapturer }) => {
-    const [screen] = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize: { width: 1300, height: 850 } })
-    return screen.thumbnail.toPNG().toString('base64')
-  })
-  fs.writeFileSync(path.join(shots, `${name}.png`), Buffer.from(png, 'base64'))
-}
-const quit = async () => {
-  const exited = new Promise((resolve) => app.process().once('exit', resolve))
-  await app.evaluate(({ app }) => { setImmediate(() => app.quit()) })
-  assert.equal(await exited, 0)
-}
-const title = (text, on = ui) => on.waitForFunction((t) => document.querySelector('.tab.active .title')?.textContent === t, text, { timeout: 8000 })
 const count = (n) => ui.waitForFunction((n) => document.querySelectorAll('.tab').length === n, n, { timeout: 8000 })
-const go = async (text, on = ui) => { await on.fill('#address', text); await on.press('#address', 'Enter') }
-const webPage = (url) => until(() => app.context().pages().find((page) => page.url() === url), url)
-// Bấm một mục trong menu ứng dụng theo tên.
-const menu = (label) => app.evaluate(({ Menu }, label) => {
-  for (const group of Menu.getApplicationMenu().items) {
-    const item = group.submenu.items.find((i) => i.label === label)
-    if (item) return item.click()
-  }
-  throw new Error(`Không có menu ${label}`)
-}, label)
-
 before(async () => {
   await new Promise((resolve) => server.listen(0, '127.0.0.1', resolve))
   base = `http://127.0.0.1:${server.address().port}`
   await launch()
 })
 after(async () => {
-  app?.process().kill()
   server.closeAllConnections()
   server.close()
-  fs.rmSync(dir, { recursive: true, force: true })
+  t.close()
 })
 
 const step = (name, run) => test(name, { timeout: 60000 }, run)
@@ -290,12 +242,10 @@ step('đăng nhập HTTP', async () => {
 })
 
 step('xin quyền: hỏi rồi mới cho', async () => {
-  await app.evaluate(({ dialog }) => {
-    dialog.showMessageBox = async (_win, options) => { globalThis.asked = options.message; return { response: 1 } }
-  })
+  await t.answerDialogs()
   const page = await webPage(`${base}/auth`)
   assert.equal(await page.evaluate('Notification.requestPermission()'), 'granted')
-  assert.equal(await app.evaluate(() => globalThis.asked), `${base} muốn gửi thông báo`)
+  assert.equal(await app.evaluate(() => globalThis.asked.message), `${base} muốn gửi thông báo`)
 })
 
 step('trang lỗi và thử lại', async () => {
@@ -345,8 +295,8 @@ step('thoát rồi mở lại: khôi phục tab, dấu trang, cài đặt', asyn
   await ui.click('.tab:first-child .title')
   await title('T/c')
   await new Promise((resolve) => setTimeout(resolve, 300))
-  const open = (await ui.locator('.tab .title').allTextContents()).filter((t) => t !== 'Cài đặt')
-  await quit()
+  const open = (await ui.locator('.tab .title').allTextContents()).filter((name) => name !== 'Cài đặt')
+  await t.quit()
   await launch(`${base}/dongles`)
   await title('T/dongles')
   const titles = await ui.locator('.tab .title').allTextContents()

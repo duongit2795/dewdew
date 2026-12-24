@@ -1,11 +1,15 @@
 const fs = require('node:fs')
 const path = require('node:path')
-const { app, BrowserWindow, Menu, dialog, ipcMain, nativeTheme, session } = require('electron')
+const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, nativeTheme, safeStorage, session } = require('electron')
 const { Store } = require('./store')
 const { Settings } = require('./settings')
 const { History, suggest } = require('./history')
 const { Bookmarks } = require('./bookmarks')
 const { Downloads } = require('./downloads')
+const { Extensions } = require('./extensions')
+const { Logins } = require('./logins')
+const { Passwords } = require('./passwords')
+const { Updater } = require('./updater')
 const { Window } = require('./window')
 const { buildAppMenu } = require('./menu')
 const { setupPermissions } = require('./permissions')
@@ -17,6 +21,8 @@ if (app.commandLine.hasSwitch('user-data-dir')) {
   app.setPath('userData', path.resolve(app.commandLine.getSwitchValue('user-data-dir')))
 }
 
+const COPY_MS = 30000
+
 class Browser {
   constructor() {
     const store = (name, fallback) => new Store(path.join(app.getPath('userData'), 'dewdew', `${name}.json`), fallback)
@@ -25,6 +31,7 @@ class Browser {
       bookmarks: store('bookmarks', []),
       history: store('history', []),
       downloads: store('downloads', []),
+      passwords: store('passwords', []),
       session: store('session', [])
     }
     this.settings = new Settings(this.stores.settings)
@@ -32,11 +39,19 @@ class Browser {
     this.history = new History(this.stores.history)
     this.downloads = new Downloads(this.stores.downloads, { settings: this.settings, onChange: () => this.dataChanged() })
     this.downloads.onStart = (wc) => this.closeEmptyDownloadTab(wc)
+    // Linux không có kho khóa: chỉ lưu mật khẩu khi người dùng chủ động chấp nhận mã hóa yếu, như Chrome.
+    if (process.platform === 'linux' && app.commandLine.getSwitchValue('password-store') === 'basic') safeStorage.setUsePlainTextEncryption(true)
+    this.passwords = new Passwords(this.stores.passwords, safeStorage)
+    this.logins = new Logins(this)
     this.windows = [] // cửa sổ dùng gần nhất ở cuối
     this.privateSession = null
     this.quitting = false
     nativeTheme.themeSource = this.settings.get('theme')
     this.setupSession(session.defaultSession, false)
+    this.uiSession = session.fromPartition('dewdew-ui')
+    Extensions.handleIcons(this.uiSession)
+    this.extensions = new Extensions(this)
+    this.updater = new Updater({ settings: this.settings, onChange: () => this.dataChanged() })
   }
 
   setupSession(ses, isPrivate) {
@@ -61,7 +76,11 @@ class Browser {
       this.setupSession(this.privateSession, true)
     }
     const window = new Window(this, {
-      ...options, isPrivate, session: isPrivate ? this.privateSession : session.defaultSession
+      ...options,
+      isPrivate,
+      session: isPrivate ? this.privateSession : session.defaultSession,
+      // Favicon của cửa sổ riêng tư không được lẫn sang cửa sổ thường.
+      uiSession: isPrivate ? this.privateSession : this.uiSession
     })
     this.windows.push(window)
     window.win.on('focus', () => {
@@ -142,6 +161,55 @@ class Browser {
     }
   }
 
+  // Xóa khỏi clipboard sau 30 giây nếu chưa bị thay.
+  async copyPassword(id) {
+    const password = this.passwords.get(id)?.password
+    if (!password) return
+    await clipboard.writeText(password)
+    setTimeout(async () => { if (await clipboard.readText() === password) clipboard.clear() }, COPY_MS)
+  }
+
+  async removePassword(win, id) {
+    const entry = this.passwords.list().find((e) => e.id === id)
+    if (!entry) return
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'question', message: `Xóa mật khẩu của ${entry.username || 'tài khoản này'} tại ${hostOf(entry.origin)}?`,
+      buttons: ['Hủy', 'Xóa'], defaultId: 0, cancelId: 0
+    })
+    if (response !== 1) return
+    this.passwords.remove(id)
+    this.dataChanged()
+  }
+
+  async importPasswords(win) {
+    const { filePaths: [file] } = await dialog.showOpenDialog(win, {
+      properties: ['openFile'], filters: [{ name: 'Mật khẩu CSV', extensions: ['csv'] }]
+    })
+    if (!file) return
+    try {
+      const count = this.passwords.importCsv(fs.readFileSync(file, 'utf8'))
+      this.dataChanged()
+      dialog.showMessageBox(win, { message: `Đã nhập ${count} mật khẩu mới.`, detail: 'File CSV chứa mật khẩu không mã hóa. Bạn nên xóa file đó.' })
+    } catch (error) {
+      dialog.showErrorBox('Không nhập được mật khẩu', error.message)
+    }
+  }
+
+  async exportPasswords(win) {
+    const { response } = await dialog.showMessageBox(win, {
+      type: 'warning', message: 'Xuất mật khẩu ra file không mã hóa?', detail: 'Ai mở được file này cũng đọc được mọi mật khẩu của bạn.',
+      buttons: ['Hủy', 'Xuất'], defaultId: 0, cancelId: 0
+    })
+    if (response !== 1) return
+    const { filePath } = await dialog.showSaveDialog(win, { defaultPath: path.join(app.getPath('documents'), 'dewdew-passwords.csv') })
+    if (!filePath) return
+    try {
+      fs.writeFileSync(filePath, this.passwords.toCsv(), { mode: 0o600 })
+    } catch (error) {
+      dialog.showErrorBox('Không xuất được mật khẩu', error.message)
+    }
+  }
+
   async clearData({ history, cookies, cache }) {
     if (history) this.history.clear()
     if (cookies) await session.defaultSession.clearStorageData()
@@ -197,6 +265,7 @@ class Browser {
 
 const urlsIn = (argv) => argv.slice(1).filter((arg) => /^https?:/i.test(arg) && isWebUrl(arg))
 
+app.enableSandbox()
 if (!app.requestSingleInstanceLock()) {
   app.quit()
 } else {
@@ -226,6 +295,8 @@ if (!app.requestSingleInstanceLock()) {
     suggest: (text) => suggest(String(text), browser.bookmarks.list, browser.history),
     history: (text) => browser.history.search(String(text)),
     'top-sites': () => browser.history.topSites(),
+    passwords: () => ({ available: browser.passwords.available, list: browser.passwords.list() }),
+    'reveal-password': (id) => browser.passwords.get(id)?.password ?? null,
     'remove-history': (url) => browser.history.remove(url),
     'clear-data': (what) => browser.clearData(what)
   }
@@ -243,8 +314,10 @@ if (!app.requestSingleInstanceLock()) {
     }, callback)
   })
 
-  app.whenReady().then(() => {
-    browser = new Browser()
+  app.whenReady().then(async () => {
+    const starting = new Browser()
+    await starting.extensions.load() // trước khi mở tab, để tiện ích chạy được trên trang khôi phục
+    browser = starting
     Menu.setApplicationMenu(buildAppMenu(browser))
     browser.start(early)
     app.on('activate', () => { if (!browser.windows.length) browser.openWindow() })

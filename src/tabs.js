@@ -1,12 +1,13 @@
+const path = require('node:path')
 const { WebContentsView, dialog } = require('electron')
-const { internalPage, isWebUrl, toUrl } = require('./address')
+const { internalPage, isExtensionUrl, isWebUrl, toUrl } = require('./address')
 
 const ERR_ABORTED = -3
 const GESTURE_MS = 5000
 const MAX_CLOSED = 25
 
 const originOf = (url) => (URL.canParse(url) ? new URL(url).origin : null)
-const PAGE_TITLES = { history: 'Lịch sử', bookmarks: 'Dấu trang', downloads: 'Tải xuống', settings: 'Cài đặt' }
+const PAGE_TITLES = { history: 'Lịch sử', bookmarks: 'Dấu trang', downloads: 'Tải xuống', passwords: 'Mật khẩu', extensions: 'Tiện ích', settings: 'Cài đặt' }
 
 function titleOf(tab) {
   if (tab.page) return PAGE_TITLES[tab.page]
@@ -16,7 +17,7 @@ function titleOf(tab) {
 const addressOf = (tab) => (tab.page ? `dewdew://${tab.page}` : tab.error?.url ?? tab.pending ?? tab.url)
 
 class Tabs {
-  // hooks: session, settings, onVisit, onTitle, onContextMenu, onPopup, onChange
+  // hooks: session, isPrivate, settings, loginState, onCreate, onActivate, onVisit, onTitle, onContextMenu, onPopup, onChange
   constructor(win, hooks) {
     this.win = win
     this.hooks = hooks
@@ -33,10 +34,10 @@ class Tabs {
 
   // options.sleeping: { url, title } của tab khôi phục, chỉ tải khi được mở
   create(url = null, { activate = true, index = this.list.length, sleeping = null, page = null, opener = null } = {}) {
-    // Trang web không có preload và không chạm được vào Node.js.
+    // Trang web chạy trong sandbox và không chạm được vào Node.js hay code trong preload.
     const view = new WebContentsView({
       webPreferences: {
-        session: this.hooks.session, sandbox: true, contextIsolation: true, nodeIntegration: false, plugins: true
+        session: this.hooks.session, preload: path.join(__dirname, 'page-preload.js'), sandbox: true, contextIsolation: true, nodeIntegration: false, plugins: true
       }
     })
     const tab = {
@@ -44,11 +45,14 @@ class Tabs {
       opener, // tab đã mở tab này; đóng thì quay về đó, trừ khi người dùng đã chuyển tab
       url: '', // trang đang hiển thị
       pending: url ?? sleeping?.url ?? null, // địa chỉ người dùng vừa nhập, chưa tải xong
-      error: null, auth: null, popup: null, blocked: 0, audible: false, lastInput: 0
+      error: null, auth: null, popup: null, blocked: 0, audible: false, lastInput: 0,
+      // Đăng nhập, xem logins.js
+      isPrivate: this.hooks.isPrivate, loginForm: null, hideLogins: false, attempt: null, userHint: null, saveLogin: null
     }
     this.list.splice(index, 0, tab)
     this.listen(tab)
     this.win.contentView.addChildView(view)
+    this.hooks.onCreate(tab)
     if (activate || !this.active) this.activate(tab.id)
     if (url) this.load(tab, url)
     this.update()
@@ -74,7 +78,8 @@ class Tabs {
       // Chromium không báo lại favicon khi tải lại, nên chỉ xóa khi sang trang web khác.
       if (originOf(url) !== originOf(tab.url)) tab.favicon = null
       const fromUser = tab.pending !== null
-      Object.assign(tab, { url, pending: null, blocked: 0, popup: null })
+      Object.assign(tab, { url, pending: null, blocked: 0, popup: null, loginForm: null, hideLogins: false })
+      if (tab.attempt) tab.attempt.navigated = true
       this.hooks.onVisit(url)
       this.layout() // view phải hiện ra thì mới nhận được focus
       if (fromUser && tab === this.active && !tab.page) wc.focus()
@@ -112,7 +117,8 @@ class Tabs {
     })
 
     wc.setWindowOpenHandler(({ url, disposition }) => {
-      const web = isWebUrl(url)
+      const sameExtension = isExtensionUrl(url) && url.split('/')[2] === tab.url.split('/')[2]
+      const web = isWebUrl(url) || sameExtension
       if (!web && url !== 'about:blank') return { action: 'deny' }
       // Chỉ cho mở cửa sổ mới ngay sau khi người dùng bấm chuột hoặc phím.
       if (Date.now() - tab.lastInput > GESTURE_MS) {
@@ -123,7 +129,7 @@ class Tabs {
       if (disposition === 'new-window' || !web) {
         return {
           action: 'allow',
-          overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false } }
+          overrideBrowserWindowOptions: { autoHideMenuBar: true, webPreferences: { sandbox: true, contextIsolation: true, nodeIntegration: false, preload: undefined } }
         }
       }
       this.create(url, { activate: disposition !== 'background-tab', index: this.list.indexOf(tab) + 1, opener: tab })
@@ -180,6 +186,7 @@ class Tabs {
     if (tab.page) this.win.webContents.focus()
     else if (addressOf(tab)) tab.view.webContents.focus()
     else this.focusAddress()
+    this.hooks.onActivate(tab)
     this.update()
   }
 
@@ -383,6 +390,8 @@ class Tabs {
       zoom: tab.url && !tab.page ? Math.round(wc.getZoomFactor() * 100) : 100,
       blocked: tab.blocked,
       popup: tab.popup,
+      logins: this.hooks.loginState(tab),
+      contentsId: wc.id, // tiện ích dùng id này để phân biệt tab
       auth: tab.auth && { host: tab.auth.host, realm: tab.auth.realm, secure: tab.auth.secure },
       tabs: this.list.map((t) => ({
         id: t.id,

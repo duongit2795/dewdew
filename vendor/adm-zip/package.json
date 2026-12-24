@@ -1,0 +1,1 @@
+{ "name": "adm-zip", "version": "1000.0.0", "description": "Thay cho adm-zip, chỉ có phần giải nén mà electron-chrome-web-store cần", "private": true, "main": "index.js" }

@@ -8,6 +8,7 @@ const { browserUserAgent } = require('../src/user-agent')
 const { shouldBlock } = require('../src/adblock')
 const { Bookmarks } = require('../src/bookmarks')
 const { History, suggest } = require('../src/history')
+const { Passwords, parseCsv } = require('../src/passwords')
 const { Settings } = require('../src/settings')
 const { Store } = require('../src/store')
 
@@ -87,4 +88,42 @@ test('lưu file, và giữ lại file hỏng', () => {
   fs.writeFileSync(file, '{hỏng')
   assert.deepEqual(new Store(file, []).value, [])
   assert.ok(fs.existsSync(`${file}.hong`))
+})
+
+const cipher = {
+  isEncryptionAvailable: () => true,
+  encryptString: (text) => Buffer.from([...text].reverse().join('')),
+  decryptString: (data) => [...data.toString()].reverse().join('')
+}
+
+test('mật khẩu: lưu mã hóa, so sánh, danh sách không lộ', () => {
+  const store = fake([])
+  const passwords = new Passwords(store, cipher)
+  assert.equal(passwords.save('https://a.vn', 'an', 'bí mật'), true)
+  assert.ok(!JSON.stringify(store.value).includes('bí mật'))
+  assert.ok(!JSON.stringify(passwords.list()).includes('secret'))
+  assert.equal(passwords.compare('https://a.vn', 'an', 'bí mật'), 'same')
+  assert.equal(passwords.compare('https://a.vn', 'an', 'khác'), 'changed')
+  assert.equal(passwords.compare('http://a.vn', 'an', 'bí mật'), 'new')
+  passwords.save('https://a.vn', 'an', 'khác')
+  assert.equal(passwords.list().length, 1)
+  assert.equal(passwords.get(passwords.list()[0].id).password, 'khác')
+})
+
+test('mật khẩu: không có kho khóa thì không lưu', () => {
+  const passwords = new Passwords(fake([]), { ...cipher, isEncryptionAvailable: () => false })
+  assert.equal(passwords.save('https://a.vn', 'an', 'x'), false)
+  assert.equal(passwords.list().length, 0)
+})
+
+test('mật khẩu: nhập CSV của Chrome, xuất rồi nhập lại', () => {
+  assert.deepEqual(parseCsv('a,"b ""c"", d"\r\n"x\ny",\n'), [['a', 'b "c", d'], ['x\ny', '']])
+  const a = new Passwords(fake([]), cipher)
+  const csv = 'name,url,username,password,note\na,https://a.vn/dang-nhap?x=1,an,"p,""1",\nb,android://x,b,2,\nc,https://c.vn/,,3,\n'
+  assert.equal(a.importCsv(csv), 2)
+  assert.equal(a.importCsv(csv), 0)
+  assert.equal(a.get(a.forOrigin('https://a.vn')[0].id).password, 'p,"1')
+  const b = new Passwords(fake([]), cipher)
+  assert.equal(b.importCsv(a.toCsv()), 2)
+  assert.throws(() => b.importCsv('xin chào'))
 })

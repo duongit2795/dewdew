@@ -57,6 +57,8 @@ function template(browser) {
     page('Dấu trang', 'CmdOrCtrl+Shift+O', 'bookmarks'),
     page('Lịch sử', isMac ? 'Cmd+Y' : 'Ctrl+H', 'history'),
     page('Tải xuống', isMac ? 'Alt+Cmd+L' : 'Ctrl+J', 'downloads'),
+    page('Mật khẩu', undefined, 'passwords'),
+    page('Tiện ích', undefined, 'extensions'),
     page('Cài đặt', 'CmdOrCtrl+,', 'settings')
   ]
   return { file, view, library }
@@ -110,6 +112,18 @@ function showBookmarkMenu(browser, tabs, url) {
   ]).popup({ window: tabs.win })
 }
 
+function showExtensionMenu(browser, tabs, id) {
+  const extension = browser.extensions.list().find((e) => e.id === id)
+  if (!extension) return
+  Menu.buildFromTemplate([
+    { label: extension.name.replaceAll('&', '&&'), enabled: false },
+    separator,
+    { label: 'Tùy chọn', enabled: extension.options, click: () => browser.extensions.openOptions(tabs, id) },
+    { label: 'Quản lý tiện ích', click: () => tabs.openPage('extensions') },
+    { label: 'Xóa khỏi Dewdew...', click: () => browser.extensions.remove(id) }
+  ]).popup({ window: tabs.win })
+}
+
 function showContextMenu(browser, tabs, tab, params) {
   const wc = tab.view.webContents
   const items = []
@@ -154,8 +168,12 @@ function showContextMenu(browser, tabs, tab, params) {
       { label: 'Tải lại', click: () => tabs.reload() }
     )
   }
+  if (!tab.isPrivate) {
+    const extra = browser.extensions.menuItems(tab, params)
+    if (extra.length) items.push(separator, ...extra)
+  }
   items.push(separator, { label: 'Kiểm tra phần tử', click: () => wc.inspectElement(params.x, params.y) })
   Menu.buildFromTemplate(items).popup({ window: tabs.win })
 }
 
-module.exports = { buildAppMenu, showMainMenu, showTabMenu, showBookmarkMenu, showContextMenu }
+module.exports = { buildAppMenu, showMainMenu, showTabMenu, showBookmarkMenu, showExtensionMenu, showContextMenu }

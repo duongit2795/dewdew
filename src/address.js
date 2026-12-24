@@ -1,4 +1,4 @@
-const PAGES = ['history', 'bookmarks', 'downloads', 'settings']
+const PAGES = ['history', 'bookmarks', 'downloads', 'passwords', 'extensions', 'settings']
 
 function isWebUrl(value) {
   try {
@@ -7,6 +7,8 @@ function isWebUrl(value) {
     return false
   }
 }
+
+const isExtensionUrl = (value) => /^chrome-extension:\/\/[a-p]{32}\//.test(value)
 
 // "dewdew://history" -> "history"; không phải trang nội bộ thì null.
 function internalPage(input) {
@@ -30,4 +32,4 @@ function toUrl(input, searchUrl) {
   return searchUrl + encodeURIComponent(text)
 }
 
-module.exports = { internalPage, isWebUrl, toUrl }
+module.exports = { internalPage, isExtensionUrl, isWebUrl, toUrl }

@@ -6,6 +6,9 @@ Trình duyệt web cho Windows, macOS và Linux, xây trên Electron (engine Chr
 - **Thanh địa chỉ:** gợi ý từ dấu trang và lịch sử; chọn Google, Bing, DuckDuckGo hoặc Cốc Cốc
 - **Dấu trang:** thanh dấu trang, đổi tên, nhập và xuất file HTML của Chrome, Safari, Firefox, Opera
 - **Lịch sử, tải xuống, tìm trong trang, phóng to, in, lưu trang, xem PDF**
+- **Mật khẩu:** hỏi lưu khi đăng nhập, điền khi bạn bấm, nhập và xuất CSV
+- **Tiện ích Chrome:** cài thẳng từ Chrome Web Store
+- **Tự cập nhật** trên Windows và Linux; macOS báo khi có bản mới
 - **Riêng tư:** cửa sổ riêng tư, chặn quảng cáo và trình theo dõi, hỏi trước khi cấp quyền
 - **Giao diện** sáng và tối
 
@@ -22,12 +25,23 @@ npm start
 
 Các file này chưa được ký, nên Windows và macOS sẽ cảnh báo khi mở lần đầu.
 
+## Phát hành bản mới
+
+1. Tăng `version` trong `package.json` và commit.
+2. Tạo và đẩy tag cùng số: `git tag v1.2.0 && git push origin v1.2.0`.
+
+Workflow **Build** sẽ tạo file cho cả ba hệ điều hành rồi đăng lên GitHub Releases. Máy đã cài Dewdew kiểm tra ở đó lúc khởi động và mỗi 4 giờ.
+
+**Repo phải công khai** thì máy người dùng mới tải được bản mới. Nếu muốn giữ mã nguồn riêng tư, hãy đăng bản phát hành ở một repo công khai khác và sửa `repository` trong `package.json` cùng lệnh `gh release create` trong workflow. macOS cần chứng chỉ Apple Developer thì mới tự cài được.
+
 ## Kiểm tra
 
 ```sh
 npm test           # logic
 npm run test:e2e   # chạy trình duyệt thật; Linux không màn hình: xvfb-run -a npm run test:e2e
 ```
+
+Chạy bằng người dùng thường, vì root phải tắt sandbox và khi đó phần nền của tiện ích bị thiếu API.
 
 ## Phím tắt (macOS dùng Cmd thay Ctrl, trừ khi ghi khác)
 
@@ -55,11 +69,16 @@ npm run test:e2e   # chạy trình duyệt thật; Linux không màn hình: xvfb
 - `src/tabs.js`: các tab trong cửa sổ, mỗi tab là một `WebContentsView`
 - `src/menu.js`: menu, phím tắt, menu chuột phải
 - `src/history.js`, `bookmarks.js`, `downloads.js`, `settings.js`: dữ liệu, lưu bằng `store.js`
+- `src/passwords.js`: kho mật khẩu mã hóa; `logins.js` và `page-preload.js` nhận ra ô đăng nhập trong trang
+- `src/extensions.js`: tiện ích Chrome; `updater.js`: tự cập nhật
+- `vendor/adm-zip/`: bản giải nén an toàn thay cho thư viện `adm-zip` đang có lỗ hổng
 - `src/adblock.js`, `permissions.js`, `address.js`, `user-agent.js`
 - `src/ui/`: giao diện; `pages.js` vẽ các trang nội bộ `dewdew://`
 
-Trang web chạy trong sandbox, không có preload và không gọi được Node.js. Nên cập nhật Electron đều đặn để nhận bản vá bảo mật của Chromium.
+Trang web chạy trong sandbox và không gọi được Node.js. `page-preload.js` chạy ở thế giới riêng, trang không chạm tới được. Nên cập nhật Electron đều đặn để nhận bản vá bảo mật của Chromium.
 
-## Chưa hỗ trợ
+## Giới hạn
 
-Tiện ích mở rộng của Chrome, trình quản lý mật khẩu, đồng bộ giữa các máy, video có DRM (Netflix), tự động cập nhật.
+- **Tiện ích:** Electron chỉ hỗ trợ một phần API của Chrome, và chỉ nhận tiện ích Manifest V3 từ cửa hàng. Tiện ích chặn quảng cáo có thể không chặn được yêu cầu mạng.
+- **Mật khẩu:** được mã hóa bằng khóa của hệ điều hành (Keychain, DPAPI, GNOME Keyring hoặc KWallet). Ai dùng được tài khoản máy tính của bạn thì xem được mật khẩu. Không điền trong iframe và cửa sổ popup.
+- **Chưa có:** đồng bộ giữa các máy, video có DRM (Netflix).

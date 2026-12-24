@@ -116,3 +116,12 @@ progress { width: 100%; height: 6px; accent-color: var(--accent); }
 .setting input { width: 18px; height: 18px; flex: none; accent-color: var(--accent); }
 .actions { display: flex; align-items: center; gap: 12px; padding: 8px; }
 @media (max-width: 640px) { .sites { grid-template-columns: repeat(2, minmax(0, 130px)); } .row { flex-wrap: wrap; } }
+
+#extensions { display: flex; gap: 2px; flex: 0 1 auto; min-width: 0; overflow: hidden; }
+#extensions button { position: relative; width: 32px; height: 32px; padding: 7px; flex: none; }
+#extensions img { width: 18px; height: 18px; display: block; }
+.initial { font-weight: 600; }
+.badge { position: absolute; right: 1px; bottom: 1px; max-width: 30px; overflow: hidden; padding: 0 3px; border-radius: 4px; background: var(--accent); color: var(--surface); font-size: 10px; line-height: 13px; }
+#accounts { display: flex; gap: 6px; min-width: 0; overflow: hidden; }
+.secret { font-family: ui-monospace, monospace; user-select: text; }
+.extension-icon { width: 32px; height: 32px; flex: none; }

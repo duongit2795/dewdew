@@ -1,5 +1,7 @@
 # Tạo file cài đặt cho Windows, macOS và Linux.
-# Chạy bằng tay ở tab Actions, hoặc tự chạy khi đẩy tag dạng v1.2.3.
+# - Chạy bằng tay ở tab Actions: chỉ tạo file để tải về.
+# - Đẩy tag dạng v1.2.3 (khớp với version trong package.json): phát hành lên GitHub Releases,
+#   và các máy đã cài Dewdew sẽ tự cập nhật từ đó.
 name: Build
 on:
   workflow_dispatch:
@@ -21,6 +23,10 @@ jobs:
         with:
           node-version: 22
           cache: npm
+      - name: Tag phải khớp với version
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: test "$GITHUB_REF_NAME" = "v$(node -p "require('./package.json').version")"
       - run: npm ci
       - run: npm test
       - run: npm run dist
@@ -30,5 +36,24 @@ jobs:
           path: |
             dist/*.exe
             dist/*.dmg
+            dist/*.zip
             dist/*.AppImage
+            dist/*.blockmap
+            dist/latest*.yml
           if-no-files-found: error
+
+  # Phát hành một lần, sau khi cả ba hệ điều hành đều tạo xong.
+  release:
+    if: github.ref_type == 'tag'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: files
+          merge-multiple: true
+      - run: gh release create "$GITHUB_REF_NAME" files/* --repo "$GITHUB_REPOSITORY" --title "Dewdew $GITHUB_REF_NAME" --generate-notes
+        env:
+          GH_TOKEN: ${{ github.token }}

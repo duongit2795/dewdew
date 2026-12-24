@@ -118,9 +118,48 @@ function renderBookmarksBar() {
   }))
 }
 
-// ---- Dải thông báo: popup bị chặn, đăng nhập ----
+// ---- Tiện ích ----
+let extensionsShown = ''
+function renderExtensions() {
+  const key = JSON.stringify([data.extensions, state.contentsId])
+  if (key === extensionsShown) return
+  extensionsShown = key
+  $('extensions').replaceChildren(...data.extensions.filter((e) => e.action).map(({ id, name, action }) => {
+    const tab = { ...action, ...action.tabs[state.contentsId] }
+    const query = new URLSearchParams({ tabId: state.contentsId, partition: 'default', t: tab.iconModified ?? 0 })
+    const img = h('img', { alt: '', src: `crx://extension-icon/${id}/32/2?${query}`, draggable: false })
+    img.addEventListener('error', () => img.replaceWith(h('span', { class: 'initial' }, name[0])))
+    const badge = tab.text && h('span', { class: 'badge' }, tab.text)
+    const el = h('button', { type: 'button', title: tab.title || name, ariaLabel: tab.title || name }, img, badge || null)
+    el.addEventListener('click', () => {
+      const { x, y, width, height } = el.getBoundingClientRect()
+      browser.send('extension', id, { x, y, width, height })
+    })
+    el.addEventListener('contextmenu', () => browser.send('extension-menu', id))
+    return el
+  }))
+}
+
+// ---- Dải thông báo: popup bị chặn, mật khẩu, bản mới, đăng nhập ----
 let authShown = null
+let accountsShown = ''
+let updateHidden = null // phiên bản người dùng đã chọn "Để sau"
 function renderStrips() {
+  const { save, accounts } = state.logins
+  $('save-login').hidden = !save
+  if (save) $('save-login-text').textContent = `${save.update ? 'Cập nhật' : 'Lưu'} mật khẩu${save.username ? ` của ${save.username}` : ''} tại ${save.host}?`
+  $('fill-login').hidden = !accounts.length
+  if (JSON.stringify(accounts) !== accountsShown) {
+    accountsShown = JSON.stringify(accounts)
+    $('accounts').replaceChildren(...accounts.map(({ id, username }) =>
+      h('button', { type: 'button', class: 'action', onclick: () => browser.send('fill-login', id) }, username || '(không có tên)')))
+  }
+
+  const { status, version } = data.update
+  $('update').hidden = !['ready', 'available'].includes(status) || updateHidden === version
+  $('update-text').textContent = status === 'ready' ? `Dewdew ${version} đã sẵn sàng.` : `Đã có Dewdew ${version}.`
+  $('update-install').textContent = status === 'ready' ? 'Khởi động lại để cập nhật' : 'Mở trang tải'
+
   $('popup').hidden = !state.popup
   $('popup-text').textContent = state.popup ? `Đã chặn cửa sổ tự bật lên: ${hostOf(state.popup)}` : ''
 
@@ -135,6 +174,10 @@ function renderStrips() {
     $('auth-user').focus()
   }
 }
+for (const el of document.querySelectorAll('[data-answer]')) el.onclick = () => browser.send('save-login', el.dataset.answer)
+$('fill-close').onclick = () => browser.send('hide-logins')
+$('update-install').onclick = () => browser.send('install-update')
+$('update-later').onclick = () => { updateHidden = data.update.version; renderStrips() }
 $('popup-open').onclick = () => browser.send('popup', true)
 $('popup-close').onclick = () => browser.send('popup', false)
 $('auth').onsubmit = (event) => {
@@ -162,6 +205,7 @@ function render() {
   if (!data || !state.tabs.length) return
   renderTabs()
   renderToolbar()
+  renderExtensions()
   renderStrips()
   renderPage()
 }

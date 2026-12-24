@@ -2,7 +2,7 @@
 <html lang="vi">
 <head>
   <meta charset="utf-8">
-  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' https: http: data:">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' crx: https: http: data:">
   <title>Dewdew</title>
   <link rel="stylesheet" href="style.css">
 </head>
@@ -43,6 +43,7 @@
         <button type="button" id="star" title="Lưu dấu trang" aria-label="Lưu dấu trang"><svg><use href="#i-star"/></svg></button>
       </div>
       <button type="button" id="shield"><svg><use href="#i-shield"/></svg><span id="shield-count"></span></button>
+      <div id="extensions"></div>
       <button type="button" id="downloads" title="Tải xuống" aria-label="Tải xuống"><svg><use href="#i-download"/></svg></button>
       <button type="button" id="menu" title="Menu" aria-label="Menu"><svg><use href="#i-menu"/></svg></button>
     </form>
@@ -61,6 +62,25 @@
       <span id="popup-text"></span>
       <button type="button" id="popup-open" class="action">Mở</button>
       <button type="button" id="popup-close" class="action">Bỏ qua</button>
+    </div>
+
+    <div id="save-login" class="strip" hidden>
+      <span id="save-login-text"></span>
+      <button type="button" class="action primary" data-answer="save">Lưu</button>
+      <button type="button" class="action" data-answer="never">Không bao giờ</button>
+      <button type="button" class="action" data-answer="later">Để sau</button>
+    </div>
+
+    <div id="fill-login" class="strip" hidden>
+      <span>Điền mật khẩu đã lưu cho tài khoản:</span>
+      <div id="accounts"></div>
+      <button type="button" id="fill-close" title="Đóng" aria-label="Đóng"><svg><use href="#i-close"/></svg></button>
+    </div>
+
+    <div id="update" class="strip" hidden>
+      <span id="update-text"></span>
+      <button type="button" id="update-install" class="action primary"></button>
+      <button type="button" id="update-later" class="action">Để sau</button>
     </div>
 
     <form id="auth" class="strip" hidden>

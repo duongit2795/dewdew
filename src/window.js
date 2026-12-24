@@ -3,11 +3,11 @@ const { BrowserWindow, app, dialog } = require('electron')
 const { Tabs, addressOf, titleOf } = require('./tabs')
 const { hostOf } = require('./adblock')
 const { isWebUrl } = require('./address')
-const { showContextMenu, showMainMenu, showTabMenu, showBookmarkMenu } = require('./menu')
+const { showContextMenu, showExtensionMenu, showMainMenu, showTabMenu, showBookmarkMenu } = require('./menu')
 
 // Một cửa sổ trình duyệt: giao diện (index.html) và các tab nằm trên nó.
 class Window {
-  constructor(browser, { session, isPrivate, urls = [], restored = null }) {
+  constructor(browser, { session, uiSession, isPrivate, urls = [], restored = null }) {
     this.browser = browser
     this.isPrivate = isPrivate
     this.session = session
@@ -20,8 +20,8 @@ class Window {
       icon: path.join(__dirname, 'ui', 'icon.png'),
       autoHideMenuBar: true,
       webPreferences: {
-        // Giao diện dùng chung session với tab, để favicon của cửa sổ riêng tư không lưu lại.
-        session,
+        // Session chỉ nằm trong bộ nhớ, tách khỏi trang web và tiện ích.
+        session: uiSession,
         preload: path.join(__dirname, 'preload.js'),
         sandbox: true,
         contextIsolation: true,
@@ -32,7 +32,11 @@ class Window {
 
     this.tabs = new Tabs(this.win, {
       session,
+      isPrivate,
       settings: browser.settings,
+      loginState: (tab) => browser.logins.state(tab),
+      onCreate: (tab) => { if (!isPrivate) browser.extensions.addTab(tab, this.win, this.tabs.active) },
+      onActivate: (tab) => { if (!isPrivate) browser.extensions.selectTab(tab) },
       onVisit: (url, title) => { if (!isPrivate && isWebUrl(url)) browser.history.add(url, title) },
       onTitle: (url, title) => { if (!isPrivate) browser.history.setTitle(url, title) },
       onContextMenu: (tab, params) => showContextMenu(browser, this.tabs, tab, params),
@@ -44,7 +48,7 @@ class Window {
     const ui = this.win.webContents
     ui.on('will-navigate', (event) => event.preventDefault())
     ui.setWindowOpenHandler(() => ({ action: 'deny' }))
-    ui.once('did-finish-load', () => {
+    this.ready = new Promise((resolve) => ui.once('did-finish-load', () => {
       this.sendData()
       if (restored) {
         // Tạo tab đang xem trước, để các tab còn lại ngủ đến khi được mở.
@@ -55,7 +59,8 @@ class Window {
       }
       urls.forEach((url) => this.tabs.create(url))
       if (!this.tabs.list.length) this.tabs.create()
-    })
+      resolve()
+    }))
     this.win.on('close', (event) => {
       const last = browser.windows.length === 1 && process.platform !== 'darwin'
       if (last && !browser.confirmQuit()) event.preventDefault()
@@ -83,13 +88,15 @@ class Window {
   // Dữ liệu chung, khác với trạng thái tab ở chỗ ít thay đổi.
   sendData() {
     if (this.win.isDestroyed()) return
-    const { settings, bookmarks, downloads } = this.browser
+    const { settings, bookmarks, downloads, extensions, updater } = this.browser
     this.win.webContents.send('data', {
       isPrivate: this.isPrivate,
       version: app.getVersion(),
       settings: settings.all(),
       bookmarks: bookmarks.list,
-      downloads: downloads.list(this.isPrivate)
+      downloads: downloads.list(this.isPrivate),
+      extensions: this.isPrivate ? [] : extensions.list(),
+      update: updater.state
     })
   }
 
@@ -161,6 +168,20 @@ class Window {
       'rename-bookmark': (url, title) => { browser.bookmarks.rename(url, String(title)); browser.dataChanged() },
       'import-bookmarks': () => browser.importBookmarks(this.win),
       'export-bookmarks': () => browser.exportBookmarks(this.win),
+      'fill-login': (id) => browser.logins.fill(tabs, id),
+      'hide-logins': () => { tabs.active.hideLogins = true; tabs.update() },
+      'save-login': (answer) => browser.logins.answerSave(tabs, answer),
+      'copy-password': (id) => browser.copyPassword(id),
+      'remove-password': (id) => browser.removePassword(this.win, id),
+      'import-passwords': () => browser.importPasswords(this.win),
+      'export-passwords': () => browser.exportPasswords(this.win),
+      extension: (id, anchor) => browser.extensions.activate(tabs, id, anchor),
+      'extension-menu': (id) => showExtensionMenu(browser, tabs, id),
+      'extension-options': (id) => browser.extensions.openOptions(tabs, id),
+      'remove-extension': (id) => browser.extensions.remove(id),
+      'load-extension': () => browser.extensions.loadUnpacked(this.win),
+      'check-update': () => browser.updater.check(),
+      'install-update': () => browser.updater.install(),
       'toggle-ads': () => this.toggleAdsOnSite(),
       'set-setting': (key, value) => browser.setSetting(key, value),
       'cancel-download': (id) => browser.downloads.cancel(id),
