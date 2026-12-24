@@ -1,0 +1,33 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self'; img-src https: http: data:">
+  <title>Dewdew</title>
+  <link rel="stylesheet" href="style.css">
+</head>
+<body>
+  <header>
+    <div class="tabbar">
+      <div id="tabs" role="tablist"></div>
+      <button id="new-tab" title="Tab mới" aria-label="Tab mới">+</button>
+    </div>
+    <form id="toolbar">
+      <button type="button" id="back" title="Quay lại" aria-label="Quay lại">←</button>
+      <button type="button" id="forward" title="Tiến tới" aria-label="Tiến tới">→</button>
+      <button type="button" id="reload" title="Tải lại" aria-label="Tải lại">⟳</button>
+      <input id="address" type="text" placeholder="Tìm kiếm hoặc nhập địa chỉ" aria-label="Địa chỉ" spellcheck="false" autocomplete="off">
+    </form>
+  </header>
+  <main>
+    <section id="blank"><h1>Dewdew</h1><p>Nhập địa chỉ hoặc từ khóa vào thanh phía trên để bắt đầu.</p></section>
+    <section id="error" hidden>
+      <h1>Không mở được trang</h1>
+      <p id="error-url"></p>
+      <p id="error-text"></p>
+      <button id="retry">Thử lại</button>
+    </section>
+  </main>
+  <script src="ui.js"></script>
+</body>
+</html>

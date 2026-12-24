@@ -1,0 +1,48 @@
+:root {
+  color-scheme: light dark;
+  --toolbar-height: 84px; /* khớp với TOOLBAR_HEIGHT trong tabs.js */
+  --bar: light-dark(#dde5e8, #1b2326);
+  --surface: light-dark(#ffffff, #2a3438);
+  --field: light-dark(#edf2f4, #1b2326);
+  --text: light-dark(#18262b, #e6eef0);
+  --muted: light-dark(#53666d, #9fb1b7);
+  --accent: light-dark(#0b7285, #4cc3d9);
+}
+* { box-sizing: border-box; }
+[hidden] { display: none !important; }
+body {
+  margin: 0; height: 100vh; overflow: hidden;
+  font: 13px system-ui, sans-serif; color: var(--text); background: var(--surface);
+}
+header { height: var(--toolbar-height); background: var(--bar); user-select: none; }
+button { border: 0; border-radius: 6px; background: transparent; color: inherit; font: inherit; }
+button:hover:not(:disabled) { background: color-mix(in srgb, var(--text) 12%, transparent); }
+button:disabled { opacity: .35; }
+:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+.tabbar { height: 40px; display: flex; align-items: end; gap: 4px; padding: 0 8px; }
+#tabs { display: flex; min-width: 0; }
+.tab {
+  display: flex; align-items: center; gap: 8px; width: 220px; min-width: 36px; flex-shrink: 1;
+  height: 34px; padding: 0 6px 0 12px; border-radius: 8px 8px 0 0; color: var(--muted); overflow: hidden;
+}
+.tab.active { background: var(--surface); color: var(--text); min-width: 90px; }
+.tab img { width: 16px; height: 16px; flex: none; }
+.tab span { flex: 1; min-width: 0; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.tab.loading span { opacity: .6; }
+.tab button { width: 22px; height: 22px; padding: 0; flex: none; }
+#new-tab { width: 30px; height: 30px; margin-bottom: 2px; font-size: 18px; flex: none; }
+
+#toolbar { height: 44px; display: flex; align-items: center; gap: 4px; padding: 0 8px; background: var(--surface); }
+#toolbar button { width: 32px; height: 32px; font-size: 17px; padding: 0; }
+#address {
+  flex: 1; min-width: 0; height: 32px; margin-left: 4px; padding: 0 14px;
+  border: 0; border-radius: 16px; background: var(--field); color: inherit; font: inherit; font-size: 14px;
+}
+
+main { height: calc(100vh - var(--toolbar-height)); display: grid; place-items: center; padding: 24px; text-align: center; }
+main h1 { margin: 0 0 8px; font-size: 28px; font-weight: 600; }
+#blank h1 { color: var(--accent); font-size: 44px; }
+main p { margin: 0 0 8px; color: var(--muted); font-size: 15px; overflow-wrap: anywhere; }
+#retry { margin-top: 12px; padding: 8px 20px; background: var(--accent); color: var(--surface); }
+#retry:hover { background: var(--accent); opacity: .85; }

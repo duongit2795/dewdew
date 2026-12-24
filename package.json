@@ -1,0 +1,15 @@
+{
+  "name": "dewdew",
+  "productName": "Dewdew",
+  "version": "1.0.0",
+  "description": "Trình duyệt web dựa trên Electron/Chromium",
+  "private": true,
+  "main": "src/main.js",
+  "scripts": {
+    "start": "electron .",
+    "test": "node --test"
+  },
+  "devDependencies": {
+    "electron": "^45.8.2"
+  }
+}
